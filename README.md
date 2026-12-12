@@ -122,4 +122,4 @@ Fragrance catalogue data derived from Fragrantica community data.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+GNU GPLv3 — see [LICENSE](LICENSE).
