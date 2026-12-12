@@ -147,7 +147,14 @@ fun HomeScreen(
                     )
                 }
                 HeaderCircleButton(onClick = onUseMyLocation, description = "Use my location") {
-                    Icon(Icons.Outlined.LocationOn, contentDescription = "Use my location")
+                    if (weatherLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Outlined.LocationOn, contentDescription = "Use my location")
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 HeaderCircleButton(onClick = { showAboutSheet = true }, description = "About FragWeather") {

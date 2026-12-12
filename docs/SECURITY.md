@@ -124,7 +124,7 @@ DNS for `api.open-meteo.com`), supply chain (CSV input, Maven/Google deps).
   (`~/.android/keystores/`, `*.jks`/`*.pass` gitignored,
   `local.properties` key-free); CI injects them as GitHub Secrets.
   v1.0.0 shipped signed (SHA-256
-  `59ab4f26…ebab6`, apksigner-verified v2/v3) and is published at
+  `1e625320…b5fa4`, apksigner-verified) and is published at
   github.com/codeblocker28/fragweather/releases.
 - [x] **[Done] CI release workflow** (`.github/workflows/release.yml`):
   tag pushes (excluding v1.0.0) restore `perfumes.db` from the v1.0.0

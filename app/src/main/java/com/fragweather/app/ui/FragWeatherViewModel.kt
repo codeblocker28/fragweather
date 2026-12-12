@@ -1,6 +1,9 @@
 package com.fragweather.app.ui
 
 import android.app.Application
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -149,6 +152,64 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             loadWeather(forceRefresh = true)
         }
     }
+
+    /**
+     * User-initiated refresh (header location button / floating pill refresh).
+     * Unlike the silent startup path, every manual tap gets feedback:
+     * permission missing → message + permission request; GPS off → message;
+     * fetch outcome → success / cached / failed message. Loading state is
+     * [_weatherLoading], rendered by the refresh controls themselves.
+     */
+    fun onManualRefresh(hasPermission: Boolean, requestPermission: () -> Unit) {
+        if (_weatherLoading.value) return
+        if (!hasPermission) {
+            _message.value = "Location permission is required to fetch local weather"
+            requestPermission()
+            return
+        }
+        val app = getApplication<Application>()
+        val locationManager = app.getSystemService(LocationManager::class.java)
+        val locationOn = locationManager != null && (
+            runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ||
+                runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+            )
+        if (!locationOn) {
+            _message.value = "Location is turned off — enable GPS and try again"
+            return
+        }
+        viewModelScope.launch {
+            _weatherLoading.value = true
+            try {
+                val coords = LocationProvider.currentCoordinates(app)
+                lastCoords = coords
+                _locationFallback.value = coords.isFallback
+                val w = withContext(Dispatchers.IO) {
+                    weatherRepo.getWeather(coords.latitude, coords.longitude, forceRefresh = true)
+                }
+                _weather.value = w
+                _message.value = when {
+                    !w.fromCache && !w.estimated -> "Weather updated just now"
+                    w.fromCache && !hasValidatedInternet() ->
+                        "No internet connection — showing cached weather"
+                    w.fromCache -> "Couldn't fetch live weather — showing cached weather"
+                    else -> "Couldn't fetch live weather — check your connection"
+                }
+            } finally {
+                _weatherLoading.value = false
+            }
+            computeTodayPicks()
+            recomputeRankedWardrobe(wardrobe.value)
+        }
+    }
+
+    private fun hasValidatedInternet(): Boolean = runCatching {
+        val cm = getApplication<Application>()
+            .getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 
     private suspend fun loadWeather(forceRefresh: Boolean) {
         _weatherLoading.value = true

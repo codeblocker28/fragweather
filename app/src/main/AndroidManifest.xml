@@ -4,6 +4,8 @@
 
     <!-- Open-Meteo current weather (no API key). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- ConnectivityManager validated-internet check for manual refresh feedback. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Device coordinates via FusedLocationProviderClient; graceful fallback if denied. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

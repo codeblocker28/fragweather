@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,15 +91,30 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
         }
     }
 
+    // True when the permission request came from a manual tap (header/pill),
+    // so a grant continues into the feedback-rich manual refresh instead of
+    // the silent startup path — and a denial doesn't clear the tap's message.
+    var permissionRequestedManually by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
         hasPermission = granted
-        viewModel.startWithPermission(granted)
-        if (!granted) {
-            viewModel.consumeMessage()
+        val wasManual = permissionRequestedManually
+        permissionRequestedManually = false
+        if (granted && wasManual) {
+            viewModel.onManualRefresh(hasPermission = true, requestPermission = {})
+        } else {
+            viewModel.startWithPermission(granted)
+            if (!granted && wasManual) {
+                // The permission dialog covered the tap-time message; re-post
+                // it now that the dialog is dismissed so the user sees why.
+                viewModel.onManualRefresh(hasPermission = false, requestPermission = {})
+            } else if (!granted) {
+                viewModel.consumeMessage()
+            }
         }
     }
 
@@ -111,7 +127,8 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
         detailPerfume = null
     }
 
-    fun requestLocationPermission() {
+    fun requestLocationPermission(manual: Boolean = false) {
+        permissionRequestedManually = manual
         permissionLauncher.launch(
             arrayOf(
                 Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -128,9 +145,11 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                 Column {
                     FloatingWeatherPill(
                         weather = weather,
+                        weatherLoading = weatherLoading,
                         onRefresh = {
-                            if (hasPermission) viewModel.refreshWeather()
-                            else requestLocationPermission()
+                            viewModel.onManualRefresh(hasPermission) {
+                                requestLocationPermission(manual = true)
+                            }
                         }
                     )
                     NavigationBar(
@@ -212,7 +231,11 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                     weatherLoading = weatherLoading,
                     locationFallback = locationFallback,
                     hasLocationPermission = hasPermission,
-                    onUseMyLocation = { requestLocationPermission() },
+                    onUseMyLocation = {
+                        viewModel.onManualRefresh(hasPermission) {
+                            requestLocationPermission(manual = true)
+                        }
+                    },
                     onRefreshWeather = {
                         if (hasPermission) viewModel.refreshWeather()
                         else viewModel.startWithPermission(false)
@@ -262,6 +285,7 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
 @Composable
 private fun FloatingWeatherPill(
     weather: com.fragweather.app.data.Weather?,
+    weatherLoading: Boolean,
     onRefresh: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -329,11 +353,19 @@ private fun FloatingWeatherPill(
                 modifier = Modifier.size(40.dp)
             ) {
                 IconButton(onClick = onRefresh) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = "Refresh weather",
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (weatherLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = scheme.onSurface
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Refresh weather",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
