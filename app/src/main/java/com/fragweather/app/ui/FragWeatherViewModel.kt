@@ -1,0 +1,318 @@
+package com.fragweather.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import com.fragweather.app.data.FragWeatherDatabase
+import com.fragweather.app.data.Perfume
+import com.fragweather.app.data.PerfumeRepository
+import com.fragweather.app.data.Weather
+import com.fragweather.app.data.WeatherRepository
+import com.fragweather.app.data.WardrobeItem
+import com.fragweather.app.location.Coordinates
+import com.fragweather.app.location.LocationProvider
+import com.fragweather.app.scoring.ScoreBreakdown
+import com.fragweather.app.scoring.ScoringEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ScoredPerfume(val perfume: Perfume, val score: ScoreBreakdown)
+
+/** A wardrobe bottle with today's suitability (null until weather loads).
+ * [accordTerms] are the bottle's top accord names (lowercase) for mood filtering. */
+data class ScoredWardrobeItem(
+    val item: WardrobeItem,
+    val score: ScoreBreakdown?,
+    val accordTerms: List<String> = emptyList()
+)
+
+class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val perfumeRepo = PerfumeRepository(app)
+    private val weatherRepo = WeatherRepository(app)
+
+    private val database: FragWeatherDatabase = Room.databaseBuilder(
+        app,
+        FragWeatherDatabase::class.java,
+        "fragweather.db"
+    )
+        .addMigrations(*FragWeatherDatabase.MIGRATIONS)
+        .build()
+
+    /** Personal wardrobe shelf (Room wardrobe_items, both sprays and attars). */
+    val wardrobe: StateFlow<List<WardrobeItem>> = database.wardrobeDao()
+        .observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _catalogueReady = MutableStateFlow(false)
+    val catalogueReady: StateFlow<Boolean> = _catalogueReady.asStateFlow()
+
+    private val _catalogueCount = MutableStateFlow(0L)
+    val catalogueCount: StateFlow<Long> = _catalogueCount.asStateFlow()
+
+    private val _weather = MutableStateFlow<Weather?>(null)
+    val weather: StateFlow<Weather?> = _weather.asStateFlow()
+
+    private val _weatherLoading = MutableStateFlow(false)
+    val weatherLoading: StateFlow<Boolean> = _weatherLoading.asStateFlow()
+
+    private val _locationFallback = MutableStateFlow(false)
+    val locationFallback: StateFlow<Boolean> = _locationFallback.asStateFlow()
+
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<Perfume>>(emptyList())
+    val searchResults: StateFlow<List<Perfume>> = _searchResults.asStateFlow()
+
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
+    private val _todayPicks = MutableStateFlow<List<ScoredPerfume>>(emptyList())
+    val todayPicks: StateFlow<List<ScoredPerfume>> = _todayPicks.asStateFlow()
+
+    /** Wardrobe ranked by today's suitability %, highest first (#1 = best match). */
+    private val _rankedWardrobe = MutableStateFlow<List<ScoredWardrobeItem>>(emptyList())
+    val rankedWardrobe: StateFlow<List<ScoredWardrobeItem>> = _rankedWardrobe.asStateFlow()
+
+    // --- All Fragrances tab: paginated full catalogue with instant FTS4 search ---
+    private val _allQuery = MutableStateFlow("")
+    val allQuery: StateFlow<String> = _allQuery.asStateFlow()
+
+    private val _allItems = MutableStateFlow<List<Perfume>>(emptyList())
+    val allItems: StateFlow<List<Perfume>> = _allItems.asStateFlow()
+
+    private val _allLoading = MutableStateFlow(false)
+    val allLoading: StateFlow<Boolean> = _allLoading.asStateFlow()
+
+    private val _allEndReached = MutableStateFlow(false)
+    val allEndReached: StateFlow<Boolean> = _allEndReached.asStateFlow()
+
+    private var allJob: Job? = null
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    private var searchJob: Job? = null
+    private var lastCoords: Coordinates = LocationProvider.FALLBACK
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                perfumeRepo.ensureCatalogueReady()
+                _catalogueCount.value = perfumeRepo.count()
+                _catalogueReady.value = true
+                _searchResults.value = perfumeRepo.topByVotes(40)
+                computeTodayPicks()
+                loadAllPage(reset = true)
+            }.onFailure {
+                _message.value = "Catalogue failed to load: ${it.message}"
+            }
+        }
+        // Keep the ranked wardrobe in sync with every Room change + weather load.
+        viewModelScope.launch {
+            wardrobe.collect { items -> recomputeRankedWardrobe(items) }
+        }
+    }
+
+    /**
+     * Entry point once permission state is known. Safe to call again after
+     * the user grants location permission (reloads coords + weather).
+     */
+    fun startWithPermission(granted: Boolean) {
+        viewModelScope.launch {
+            val coords = if (granted) {
+                LocationProvider.currentCoordinates(getApplication())
+            } else {
+                LocationProvider.FALLBACK
+            }
+            lastCoords = coords
+            _locationFallback.value = coords.isFallback
+            loadWeather(forceRefresh = false)
+        }
+    }
+
+    fun refreshWeather() {
+        viewModelScope.launch {
+            val coords = LocationProvider.currentCoordinates(getApplication())
+            lastCoords = coords
+            _locationFallback.value = coords.isFallback
+            loadWeather(forceRefresh = true)
+        }
+    }
+
+    private suspend fun loadWeather(forceRefresh: Boolean) {
+        _weatherLoading.value = true
+        val w = withContext(Dispatchers.IO) {
+            weatherRepo.getWeather(lastCoords.latitude, lastCoords.longitude, forceRefresh)
+        }
+        _weather.value = w
+        _weatherLoading.value = false
+        computeTodayPicks()
+        recomputeRankedWardrobe(wardrobe.value)
+    }
+
+    private suspend fun recomputeRankedWardrobe(items: List<WardrobeItem>) {
+        val w = _weather.value
+        if (w == null) {
+            _rankedWardrobe.value = items.map {
+                ScoredWardrobeItem(
+                    it, null,
+                    ScoringEngine.customAccordTerms(it).map { t -> t.name.lowercase() }
+                )
+            }
+            return
+        }
+        val catalogueIds = items
+            .filter { it.perfumeId > 0 && it.customAccords.isBlank() }
+            .map { it.perfumeId }
+            .distinct()
+        val byId = withContext(Dispatchers.IO) {
+            runCatching { perfumeRepo.byIds(catalogueIds) }.getOrDefault(emptyList())
+        }.associateBy { it.id }
+        val ranked = items
+            .map { item ->
+                val cataloguePerfume = byId[item.perfumeId]
+                val terms = cataloguePerfume?.let { perfume ->
+                    Perfume.parseWeighted(perfume.accordsRaw).take(4).map { t -> t.name.lowercase() }
+                } ?: ScoringEngine.customAccordTerms(item).map { t -> t.name.lowercase() }
+                ScoredWardrobeItem(item, ScoringEngine.scoreWardrobe(item, cataloguePerfume, w), terms)
+            }
+            .sortedWith(
+                compareByDescending<ScoredWardrobeItem> { it.score?.total ?: -1 }
+                    .thenByDescending { it.item.addedAt }
+            )
+        _rankedWardrobe.value = ranked
+    }
+
+    private suspend fun computeTodayPicks() {
+        if (!_catalogueReady.value) return
+        val w = _weather.value ?: return
+        val picks = withContext(Dispatchers.IO) {
+            perfumeRepo.topCandidates(800)
+                .map { ScoredPerfume(it, ScoringEngine.score(it, w)) }
+                .sortedByDescending { it.score.total }
+                .take(12)
+        }
+        _todayPicks.value = picks
+    }
+
+    fun onQueryChange(newQuery: String) {
+        _query.value = newQuery
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(180) // instant-but-not-spammy: search as you type
+            _searching.value = true
+            val results = withContext(Dispatchers.IO) {
+                if (!_catalogueReady.value) emptyList()
+                else perfumeRepo.search(newQuery, 40)
+            }
+            _searchResults.value = results
+            _searching.value = false
+        }
+    }
+
+    fun scoreFor(perfume: Perfume): ScoreBreakdown? {
+        val w = _weather.value ?: return null
+        return ScoringEngine.score(perfume, w)
+    }
+
+    fun addToWardrobe(perfume: Perfume, format: String, concentration: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.wardrobeDao().insert(
+                WardrobeItem(
+                    perfumeId = perfume.id,
+                    name = perfume.name,
+                    brand = perfume.brand,
+                    format = format,
+                    concentration = concentration
+                )
+            )
+            _message.value = "${perfume.name} added to your wardrobe"
+        }
+    }
+
+    fun addCustomToWardrobe(
+        name: String,
+        brand: String,
+        format: com.fragweather.app.data.WardrobeFormat,
+        accords: List<String>,
+        primarySeason: String
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            database.wardrobeDao().insert(
+                WardrobeItem(
+                    perfumeId = 0,
+                    name = cleanName,
+                    brand = brand.trim(),
+                    format = format.name,
+                    concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
+                    customAccords = ScoringEngine.encodeCustomAccords(accords),
+                    primarySeason = primarySeason
+                )
+            )
+            _message.value = "Added custom ${format.label.lowercase()} “$cleanName” to your wardrobe"
+        }
+    }
+
+    fun onAllQueryChange(newQuery: String) {
+        _allQuery.value = newQuery
+        allJob?.cancel()
+        allJob = viewModelScope.launch {
+            delay(200)
+            loadAllPage(reset = true)
+        }
+    }
+
+    fun loadMoreAllFragrances() {
+        if (_allLoading.value || _allEndReached.value || !_catalogueReady.value) return
+        viewModelScope.launch { loadAllPage(reset = false) }
+    }
+
+    private suspend fun loadAllPage(reset: Boolean) {
+        if (!_catalogueReady.value) return
+        if (_allLoading.value) return
+        _allLoading.value = true
+        val offset = if (reset) 0 else _allItems.value.size
+        val page = withContext(Dispatchers.IO) {
+            runCatching { perfumeRepo.page(offset, PAGE_SIZE, _allQuery.value) }
+                .getOrDefault(emptyList())
+        }
+        _allItems.value = if (reset) page else (_allItems.value + page).distinctBy { it.id }
+        _allEndReached.value = page.size < PAGE_SIZE
+        _allLoading.value = false
+    }
+
+    fun removeFromWardrobe(item: WardrobeItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.wardrobeDao().delete(item)
+            _message.value = "${item.name} removed from wardrobe"
+        }
+    }
+
+    fun findPerfume(id: Long, onLoaded: (Perfume?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val perfume = runCatching { perfumeRepo.byId(id) }.getOrNull()
+            withContext(Dispatchers.Main) { onLoaded(perfume) }
+        }
+    }
+
+    fun consumeMessage() {
+        _message.value = null
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 50
+    }
+}

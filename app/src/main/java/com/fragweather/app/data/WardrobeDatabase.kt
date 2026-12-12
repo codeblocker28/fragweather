@@ -1,0 +1,108 @@
+package com.fragweather.app.data
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * A fragrance the user owns. Sprays and attars/oils share this table;
+ * [format] holds the [WardrobeFormat] name, [concentration] e.g. "EDP",
+ * "EDT", "Parfum" or "Pure Oil".
+ *
+ * Schema history:
+ *  v1: id, perfumeId, name, brand, format, addedAt
+ *  v2: + concentration, sizeMl  (MIGRATION_1_2 below, non-destructive)
+ *  v3: + customAccords, primarySeason (MIGRATION_2_3, for manually added
+ *      scents not in the Fragrantica catalogue; perfumeId = 0 rows)
+ * Existing rows are never dropped or rewritten by a migration.
+ */
+@Entity(tableName = "wardrobe_items")
+data class WardrobeItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Catalogue perfume id (perfumes.id), 0 for a manually named bottle. */
+    val perfumeId: Long,
+    val name: String,
+    val brand: String = "",
+    /** WardrobeFormat.name: "SPRAY" or "ATTAR". */
+    val format: String = WardrobeFormat.SPRAY.name,
+    val concentration: String = "EDP",
+    val sizeMl: Float? = null,
+    /**
+     * For custom (non-catalogue) scents: pipe-weighted accords in the same
+     * raw format as the catalogue, e.g. "citrus:100|oud:80". Empty for
+     * catalogue bottles, which score from their perfumes row instead.
+     */
+    val customAccords: String = "",
+    /**
+     * For custom scents: ALL_SEASON / SUMMER / WINTER / SPRING / FALL.
+     * Catalogue bottles keep ALL_SEASON and score from real season votes.
+     */
+    val primarySeason: String = "ALL_SEASON",
+    val addedAt: Long = System.currentTimeMillis()
+) {
+    val wardrobeFormat: WardrobeFormat
+        get() = runCatching { WardrobeFormat.valueOf(format) }.getOrDefault(WardrobeFormat.SPRAY)
+}
+
+@Dao
+interface WardrobeDao {
+    @Query("SELECT * FROM wardrobe_items ORDER BY addedAt DESC")
+    fun observeAll(): Flow<List<WardrobeItem>>
+
+    @Query("SELECT * FROM wardrobe_items WHERE perfumeId = :perfumeId ORDER BY addedAt DESC")
+    fun observeByPerfumeId(perfumeId: Long): Flow<List<WardrobeItem>>
+
+    @Query("SELECT COUNT(*) FROM wardrobe_items")
+    fun observeCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: WardrobeItem): Long
+
+    @Delete
+    suspend fun delete(item: WardrobeItem)
+
+    @Query("DELETE FROM wardrobe_items WHERE perfumeId = :perfumeId")
+    suspend fun deleteByPerfumeId(perfumeId: Long)
+}
+
+/** v1 -> v2: adds concentration/sizeMl. Existing rows keep their format + timestamps. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE wardrobe_items ADD COLUMN concentration TEXT NOT NULL DEFAULT 'EDP'")
+        db.execSQL("ALTER TABLE wardrobe_items ADD COLUMN sizeMl REAL")
+    }
+}
+
+/**
+ * v2 -> v3: adds custom-scent scoring columns with safe defaults.
+ * Pre-existing catalogue rows (e.g. a saved attar) keep every value and
+ * simply score with ALL_SEASON + no custom accords, exactly as before.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE wardrobe_items ADD COLUMN customAccords TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE wardrobe_items ADD COLUMN primarySeason TEXT NOT NULL DEFAULT 'ALL_SEASON'")
+    }
+}
+
+@Database(
+    entities = [WardrobeItem::class],
+    version = 3,
+    exportSchema = true
+)
+abstract class FragWeatherDatabase : RoomDatabase() {
+    abstract fun wardrobeDao(): WardrobeDao
+
+    companion object {
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    }
+}

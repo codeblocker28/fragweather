@@ -1,0 +1,125 @@
+# FragWeather
+
+Weather-aware fragrance recommendations for Android. FragWeather reads your
+local weather (temperature, RealFeel, humidity, wind) and scores every
+fragrance in your wardrobe — sprays and attars/oils alike — against today's
+conditions, so the bottle you reach for actually fits the day.
+
+made by SOMEONE YOU MAY KNOW · [@codeblocker28](https://github.com/codeblocker28)
+
+## Download
+
+**[⬇ FragWeather v1.0.0](https://github.com/codeblocker28/fragweather/releases/latest)**
+— `FragWeather-v1.0.0.apk` (33,325,770 bytes), signed release build
+(apksigner-verified, v2/v3).
+
+SHA-256: `1e625320a2ed7431d2a4762f60aa0b246e83b3736fa8978d98f5c0fb3e0b5fa4`
+
+> **Upgrading from a debug build?** Debug and release APKs are signed with
+> different keys, so Android treats them as different apps and will refuse
+> the install as an update — **uninstall the debug APK first**, then
+> install v1.0.0. Note uninstalling removes the debug build's app data,
+> including any wardrobe saved only in that build.
+
+## Features
+
+- **40/35/25 suitability engine** — each fragrance gets a daily suitability
+  score: 40% seasonal community votes, 35% RealFeel-vs-main-accord physics,
+  25% humidity/wind projection. The Home screen ranks your wardrobe by that
+  score every day, with a "Best Match" hero card for the top bottle.
+- **Personal wardrobe (sprays & attars)** — save catalogue fragrances with
+  one tap, or add bottles/attars that aren't in any catalogue through the
+  custom scent sheet (name, brand, accord chips, primary season). Custom
+  scents score through the same engine and rank alongside catalogue bottles.
+  Everything persists locally in a Room database with explicit,
+  non-destructive migrations.
+- **140k offline catalogue search** — 140,228 fragrances ship inside the app
+  as a read-only SQLite database with an FTS4 (Porter) index, so search is
+  instant and fully offline. Includes an All Fragrances browser with live
+  per-fragrance suitability badges.
+- **Live weather, no API key** — current conditions from
+  [Open-Meteo](https://open-meteo.com) (free, no key), device location via
+  FusedLocationProviderClient with a labelled fallback, cached 2 hours in
+  DataStore for instant launches.
+- **Mood filters** — pill bar (Hot & Humid, Fresh, Woody, Attars, Evening)
+  re-ranks the wardrobe shelf by accord family, format, and score fit.
+
+## Tech stack
+
+- Kotlin 2.0.21 + Jetpack Compose (Material 3), single-activity MVVM
+- Room 2.6.1 (wardrobe, schema v3, exported schemas) + raw SQLite FTS4 catalogue
+- DataStore Preferences (2-hour weather cache), Play Services Location 21.3.0
+- AGP 8.7.3 · Gradle 8.9 · JDK 17 · minSdk 26 · targetSdk/compileSdk 35
+- Release builds: R8 minification + resource shrinking, signed via
+  env-driven config (`ANDROID_KEYSTORE_FILE`/`ANDROID_KEYSTORE_PASSWORD`/
+  `ANDROID_KEY_ALIAS`) — GitHub Actions signs tagged releases from CI
+  secrets; local builds without those vars are unsigned. Keep keystores
+  outside the repo.
+
+## Privacy
+
+- **Your location stays on your device.** Coordinates are used only to query
+  Open-Meteo directly from the app over HTTPS, and are cached locally.
+  Location permission is requested only when you tap the location button —
+  never automatically on launch (a labelled fallback is used otherwise).
+- **Zero analytics, zero tracking, no ads, no accounts.** No third-party
+  SDKs beyond AndroidX, Room, DataStore, and Play Services Location.
+- **No backup extraction:** `allowBackup=false` with data-extraction rules
+  excluding everything — your wardrobe never leaves the phone via backup.
+- The catalogue database is opened strictly read-only; user data lives in a
+  separate local Room database.
+
+See `docs/SECURITY.md` for the full threat model and `docs/DATABASE_SCHEMA.md`
+for both database schemas.
+
+## Build
+
+Prerequisites: JDK 17 and the Android SDK (platform 35).
+
+```powershell
+# 1. Point the build at your SDK (never commit this file)
+#    local.properties:
+#    sdk.dir=/path/to/Android/Sdk
+
+# 2. Make sure the catalogue database asset exists (see below)
+
+# 3. Build
+.\gradlew.bat assembleDebug
+
+# 4. (Optional) install on a connected device
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+Release: `.\gradlew.bat assembleRelease` (add your own signing config —
+keystore/passwords belong in env/CI secrets, never in the repo).
+
+### Catalogue database (required asset)
+
+`app/src/main/assets/perfumes.db` is **114,696,192 bytes (109.4 MiB)** —
+over GitHub's 100 MB limit even after external-content FTS4 optimization —
+so it is deliberately **not tracked in git** (see `.gitignore`). To publish
+or clone, either:
+
+- Track it with **Git LFS**:
+  `git lfs track "app/src/main/assets/perfumes.db"` before the first push, or
+- Regenerate it from the source CSV (not redistributed here):
+  `python3 scripts/build_perfumes_db.py`, then copy
+  `scripts/perfumes.db` to `app/src/main/assets/perfumes.db`
+  (the script verifies row counts — 140,228 in both tables — and FTS matches).
+
+## Project docs
+
+- `AGENTS.md` — binding rules for anyone/agent working in this repo
+- `docs/PRD.md` · `docs/ARCHITECTURE.md` · `docs/DATABASE_SCHEMA.md` · `docs/SECURITY.md`
+
+## Credits
+
+made by SOMEONE YOU MAY KNOW — [@codeblocker28](https://github.com/codeblocker28) ·
+codeblocker28@gmail.com
+
+Weather data: [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
+Fragrance catalogue data derived from Fragrantica community data.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

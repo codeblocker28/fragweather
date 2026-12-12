@@ -1,0 +1,51 @@
+# --- secrets / machine-local config (never commit) ---
+local.properties
+local.properties.txt
+*.keystore
+*.jks
+*.pass
+keystore.properties
+
+# --- Android / Gradle build outputs ---
+.gradle/
+build/
+app/build/
+crowdin/
+captures/
+
+# --- Room/SQLite runtime sidecars (local copies only) ---
+*.db-shm
+*.db-wal
+*.db-journal
+frag_before.db
+before_db/
+after_db/
+
+# --- verification artifacts ---
+screen*.png
+win.xml
+err.txt
+
+# --- signed release artifacts (published via GitHub Releases, not git) ---
+/FragWeather-v*.apk*
+
+# --- promo video (rendered locally, published outside git) ---
+*.mp4
+
+# --- catalogue data (large; not tracked in git — see README) ---
+# scripts/perfumes.db and the shipped asset are 114,696,192 bytes
+# (109.4 MiB), over GitHub's 100 MB limit even after external-content FTS4.
+# Publish via Git LFS or regenerate with scripts/build_perfumes_db.py.
+scripts/fragrantica_raw.csv
+scripts/perfumes.db
+app/src/main/assets/perfumes.db
+
+# --- OS / editor noise ---
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+
+# --- local-only guides (kept on disk, never tracked/pushed) ---
+docs/HOW_IT_WORKS.md
+docs/FUTURE_DEVELOPMENT.md
