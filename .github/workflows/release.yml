@@ -1,0 +1,79 @@
+name: Signed Release
+
+# Signed releases for new version tags (v1.0.0 excluded — it was signed
+# locally; see the GitHub Release). workflow_dispatch runs a signed
+# build-only dry run (publishing is tag-only).
+on:
+  push:
+    tags:
+      - "v*"
+      - "!v1.0.0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, sign and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: "gradle"
+
+      # The 140k catalogue DB is not tracked in git (109.4 MiB, over GitHub's
+      # 100 MB limit). Restore it from the bundled v1.0.0 release APK asset.
+      - name: Restore perfumes.db from the v1.0.0 release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 -p "FragWeather-v1.0.0.apk" -O prev.apk
+          unzip -p prev.apk assets/perfumes.db > app/src/main/assets/perfumes.db
+          rm prev.apk
+
+      - name: Decode signing keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/release.jks
+
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_FILE: /tmp/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Delete signing keystore
+        if: always()
+        run: rm -f /tmp/release.jks
+
+      - name: Stage release asset and compute SHA-256
+        id: asset
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "FragWeather-${{ github.ref_name }}.apk"
+          SHA256=$(sha256sum "FragWeather-${{ github.ref_name }}.apk" | awk '{print $1}')
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          ls -lh "FragWeather-${{ github.ref_name }}.apk"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: FragWeather ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Signed release APK for FragWeather ${{ github.ref_name }}.
+
+            **SHA-256:** `${{ steps.asset.outputs.sha256 }}`
+          files: FragWeather-${{ github.ref_name }}.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

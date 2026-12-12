@@ -17,8 +17,25 @@ android {
         versionName = "1.0"
     }
 
+    // Env-driven release signing (CI injects secrets as env vars; locally
+    // unset env vars leave release builds unsigned and fully functional).
+    signingConfigs {
+        create("release") {
+            val keystoreFilePath = System.getenv("ANDROID_KEYSTORE_FILE")
+            if (!keystoreFilePath.isNullOrBlank()) {
+                storeFile = file(keystoreFilePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (!System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
