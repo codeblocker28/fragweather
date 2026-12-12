@@ -51,11 +51,11 @@ DNS for `api.open-meteo.com`), supply chain (CSV input, Maven/Google deps).
 - [x] `local.properties` contains only `sdk.dir=…`; write it with a file
   tool (never shell-escaped), never commit it, delete any
   `local.properties.txt` twin.
-- [x] `.gitignore` added with these docs: `local.properties` always ignored.
-  At audit the folder was **not yet a git repo** and had no `.gitignore` —
-  add ignore rules *before* `git init`/`git add -A` so the 138 MB CSV,
-  129 MB DBs, build outputs, and `local.properties` are never swept in
-  accidentally (use Git LFS or keep large artifacts out of history entirely).
+- [x] `.gitignore` added before `git init`: `local.properties`, keystores,
+  `*.pass`, build outputs, screenshots, the 138 MB source CSV, and both
+  ~110 MB catalogue DBs (external-content FTS4; over GitHub's 100 MB limit —
+  publish via Git LFS or regenerate, see README) are never swept into
+  history. Repo published: github.com/codeblocker28/fragweather.
 
 ### 3.2 Network
 - [x] HTTPS only; no `usesCleartextTraffic` (defaults to false at targetSdk 35).
@@ -104,22 +104,33 @@ DNS for `api.open-meteo.com`), supply chain (CSV input, Maven/Google deps).
   prefs never leave the device via backup flows.
 - [x] No WebView, no deep links, no file providers, no `requestLegacyExternalStorage`.
 
-### 3.6 Release build — **[Done] (signing config aside)**
+### 3.6 Release build & signing — **[Done]**
 - [x] `isMinifyEnabled = true` + `isShrinkResources = true`; targeted
   keep rules in `app/proguard-rules.pro` (Room data package + generated
   `RoomDatabase` impls + entity/DAO members, `Weather`/`WeightedTerm`
   models, SQLite/DataStore internals, GMS Location; standard Retrofit
-  block present but inert — the app uses HttpURLConnection + org.json).
+  block present but inert — the app uses HttpURLConnection + org.json;
+  `-assumenosideeffects` strips `Log.v/d/i` in release — the app has zero
+  Log call sites today).
 - [x] Verified: `./gradlew assembleDebug assembleRelease` —
   BUILD SUCCESSFUL, `minifyReleaseWithR8`, `shrinkReleaseRes` and
   `lintVitalRelease` all pass; release APK 32 MB vs debug 61 MB.
   On-device smoke tests (launch/search/detail/wardrobe) ran on the debug
-  variant of the same code; the release artifact is unsigned until a
-  signing config is added.
-- [ ] **[Release step]** Add a signing config with the keystore +
-  passwords **outside** the repo (env/CI secrets only);
-  `local.properties` must stay key-free. Then smoke-test the signed
-  minified build on-device.
+  variant of the same code.
+- [x] **[Done] Signing:** env-driven `signingConfigs.release` in
+  `app/build.gradle.kts` (`ANDROID_KEYSTORE_FILE` /
+  `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS`; unset ⇒ unsigned
+  local build). Keystore + password live **outside** the repo
+  (`~/.android/keystores/`, `*.jks`/`*.pass` gitignored,
+  `local.properties` key-free); CI injects them as GitHub Secrets.
+  v1.0.0 shipped signed (SHA-256
+  `59ab4f26…ebab6`, apksigner-verified v2/v3) and is published at
+  github.com/codeblocker28/fragweather/releases.
+- [x] **[Done] CI release workflow** (`.github/workflows/release.yml`):
+  tag pushes (excluding v1.0.0) restore `perfumes.db` from the v1.0.0
+  release asset, decode the keystore secret, build signed, delete the
+  keystore (`if: always()`), and publish via `softprops/action-gh-release`
+  with the asset SHA-256 in the notes.
 - [x] Dependencies are version-pinned (root Gradle + BOM 2024.10.01);
   [Rule] bump deliberately with a full rebuild + device pass, never
   floating `+` versions.

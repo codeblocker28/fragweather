@@ -135,4 +135,9 @@ Single-module (`:app`). Versions pinned in root `build.gradle.kts`
 (AGP 8.7.3, Kotlin/Compose/KSP 2.0.21, KSP 2.0.21-1.0.28); module
 dependencies via Compose BOM 2024.10.01. Room codegen via KSP with
 `room.schemaLocation = $projectDir/schemas`. Wrapper: Gradle 8.9.
-Release build type exists but minify is currently disabled (see SECURITY.md).
+Release: R8 minify + resource shrinking on. Signing is env-driven
+(`ANDROID_KEYSTORE_FILE`/`ANDROID_KEYSTORE_PASSWORD`/`ANDROID_KEY_ALIAS`;
+unset = unsigned local build) — CI (`.github/workflows/release.yml`)
+injects the keystore from GitHub Secrets on version tags, restores the
+gitignored catalogue DB from the v1.0.0 release asset, and publishes the
+signed APK. v1.0.0 shipped signed (see SECURITY.md §3.6).

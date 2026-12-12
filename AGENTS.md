@@ -84,7 +84,8 @@ at audit time) and asserts a sample FTS `MATCH`. Never hand-edit the asset DB.
 ## Environment
 
 - `local.properties` (git-ignored, never commit/share) must contain:
-  `sdk.dir=<your-android-sdk-path>`
+  `sdk.dir=<your-android-sdk-path>` (Windows example:
+  `%LOCALAPPDATA%\\Android\\Sdk`)
   Write it with a file tool, never shell `printf` (backslash mangling).
   If a stray `local.properties.txt` appears, delete it.
 - No API keys anywhere: weather is keyless Open-Meteo over HTTPS. Any new
