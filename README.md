@@ -5,8 +5,6 @@ local weather (temperature, RealFeel, humidity, wind) and scores every
 fragrance in your wardrobe — sprays and attars/oils alike — against today's
 conditions, so the bottle you reach for actually fits the day.
 
-made by SOMEONE YOU MAY KNOW · [@codeblocker28](https://github.com/codeblocker28)
-
 ## Download
 
 **[⬇ FragWeather v1.0.0](https://github.com/codeblocker28/fragweather/releases/latest)**
@@ -60,8 +58,9 @@ SHA-256: `1e625320a2ed7431d2a4762f60aa0b246e83b3736fa8978d98f5c0fb3e0b5fa4`
 
 - **Your location stays on your device.** Coordinates are used only to query
   Open-Meteo directly from the app over HTTPS, and are cached locally.
-  Location permission is requested only when you tap the location button —
-  never automatically on launch (a labelled fallback is used otherwise).
+  Location permission is requested only when you tap the location pin or
+  the weather refresh button — never automatically on launch (a labelled
+  fallback is used otherwise).
 - **Zero analytics, zero tracking, no ads, no accounts.** No third-party
   SDKs beyond AndroidX, Room, DataStore, and Play Services Location.
 - **No backup extraction:** `allowBackup=false` with data-extraction rules
@@ -69,8 +68,8 @@ SHA-256: `1e625320a2ed7431d2a4762f60aa0b246e83b3736fa8978d98f5c0fb3e0b5fa4`
 - The catalogue database is opened strictly read-only; user data lives in a
   separate local Room database.
 
-See `docs/SECURITY.md` for the full threat model and `docs/DATABASE_SCHEMA.md`
-for both database schemas.
+See `docs/SECURITY.md` for our security policy and APK verification steps,
+and `docs/DATABASE_SCHEMA.md` for both database schemas.
 
 ## Build
 
@@ -100,8 +99,10 @@ over GitHub's 100 MB limit even after external-content FTS4 optimization —
 so it is deliberately **not tracked in git** (see `.gitignore`). To publish
 or clone, either:
 
-- Track it with **Git LFS**:
-  `git lfs track "app/src/main/assets/perfumes.db"` before the first push, or
+- Download `FragWeather-v1.0.0.apk` from the
+  [v1.0.0 GitHub Release](https://github.com/codeblocker28/fragweather/releases/tag/v1.0.0),
+  extract `assets/perfumes.db` from it, and place the file at
+  `app/src/main/assets/perfumes.db`, or
 - Regenerate it from the source CSV (not redistributed here):
   `python3 scripts/build_perfumes_db.py`, then copy
   `scripts/perfumes.db` to `app/src/main/assets/perfumes.db`
