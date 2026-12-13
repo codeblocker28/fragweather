@@ -19,6 +19,18 @@ SHA-256: `6c538a8c385ec30f9359737e7dce6ce69b159f05f1c5532a8939aba46504de3b`
 > install v1.0.0. Note uninstalling removes the debug build's app data,
 > including any wardrobe saved only in that build.
 
+## Screenshots
+
+| Home | Search |
+| --- | --- |
+| ![Home screen](docs/screenshots/home.png)<br><sub>Your weather-ranked best match and wardrobe shelf at a glance.</sub> | ![Search screen](docs/screenshots/search.png)<br><sub>Instant 100% offline search across 140,228 fragrances.</sub> |
+
+| Detail &amp; suitability | Notes &amp; wardrobe |
+| --- | --- |
+| ![Suitability breakdown](docs/screenshots/detail_suitability.png)<br><sub>Why a bottle fits today — out-of-5 ratings, suitability ring, and plain-English bars.</sub> | ![Concentration and notes](docs/screenshots/detail_notes_wardrobe.png)<br><sub>Real EDT/EDP/Parfum chips, add-to-wardrobe controls, accords, and note pyramid.</sub> |
+
+![About sheet](docs/screenshots/about.png)<br><sub>Restored creator credit, GitHub/email, app version, and offline catalogue summary.</sub>
+
 ## Features
 
 - **40/35/25 suitability engine** — each fragrance gets a daily suitability
