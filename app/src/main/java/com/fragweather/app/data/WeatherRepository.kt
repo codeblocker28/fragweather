@@ -108,14 +108,20 @@ class WeatherRepository(private val context: Context) {
             writeCache(freshWeather)
             freshWeather
         } catch (e: Exception) {
-            // Offline after expiry: stale cache beats an error screen.
-            cached?.copy(fromCache = true) ?: Weather.estimate(latitude, longitude)
+            // Offline after expiry: stale cache beats an error screen. Coordinates are
+            // rounded for the estimate too, so no 6-decimal fix is held in memory.
+            cached?.copy(fromCache = true)
+                ?: Weather.estimate(
+                    LocationProvider.roundCoord(latitude),
+                    LocationProvider.roundCoord(longitude)
+                )
         }
     }
 
     private suspend fun readCache(): Weather? {
         val prefs = store.data.first()
-        return snapshotToWeather(prefs)
+        // Defence in depth: a legacy or poisoned cache must never be served raw.
+        return snapshotToWeather(prefs)?.let(WeatherSanitizer::sanitizeWeather)
     }
 
     private fun snapshotToWeather(p: androidx.datastore.preferences.core.Preferences): Weather? {
@@ -174,13 +180,18 @@ class WeatherRepository(private val context: Context) {
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Open-Meteo HTTP $code")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val current = JSONObject(body).getJSONObject("current")
-            return Weather(
-                temperatureC = current.optDouble("temperature_2m", 0.0),
-                apparentTemperatureC = current.optDouble("apparent_temperature", current.optDouble("temperature_2m", 0.0)),
+            // Hard size ceiling: a multi-MB/compressed bomb must not OOM the process.
+            // The reader also closes the stream; disconnect() follows in finally.
+            val body = WeatherSanitizer.readBounded(connection.inputStream)
+            val current = JSONObject(body).optJSONObject("current")
+                ?: throw IllegalStateException("Open-Meteo response missing 'current'")
+            val weather = Weather(
+                // optDouble returns NaN when a key is missing/non-numeric, which
+                // sanitizeWeather rejects rather than silently caching 0.0.
+                temperatureC = current.optDouble("temperature_2m"),
+                apparentTemperatureC = current.optDouble("apparent_temperature", current.optDouble("temperature_2m")),
                 humidityPercent = current.optInt("relative_humidity_2m", 50),
-                windSpeedKmh = current.optDouble("wind_speed_10m", 0.0),
+                windSpeedKmh = current.optDouble("wind_speed_10m"),
                 isDay = current.optInt("is_day", 1) == 1,
                 weatherCode = current.optInt("weather_code", 0),
                 latitude = rLat,
@@ -188,6 +199,8 @@ class WeatherRepository(private val context: Context) {
                 fetchedAtMillis = System.currentTimeMillis(),
                 fromCache = false
             )
+            return WeatherSanitizer.sanitizeWeather(weather)
+                ?: throw IllegalStateException("Open-Meteo response failed numeric validation")
         } finally {
             connection.disconnect()
         }

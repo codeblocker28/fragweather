@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Read-only catalogue access over the prepackaged assets/perfumes.db.
@@ -25,32 +26,56 @@ class PerfumeRepository(private val context: Context) {
     @Volatile
     private var database: SQLiteDatabase? = null
 
-    /** Copies the asset on first launch. Safe to call repeatedly / concurrently. */
+    /** Copies the asset on first launch, verifies the copy, and opens it read-only. */
     suspend fun ensureCatalogueReady(): Unit = withContext(Dispatchers.IO) {
         synchronized(lock) {
             if (database != null) return@withContext
             val target = dbFile
             val needsCopy = !target.exists() || target.length() == 0L ||
                 catalogueUserVersion(target) != EXPECTED_USER_VERSION
-            if (needsCopy) {
-                target.parentFile?.mkdirs()
-                val tmp = File(target.parentFile, "$DB_NAME.tmp")
-                context.assets.open(ASSET_NAME).use { input ->
-                    tmp.outputStream().use { output -> input.copyTo(output, BUFFER_SIZE) }
-                }
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
-                }
-            }
+            if (needsCopy) copyCatalogueAsset(target)
             // Drop any stale sidecar files from a previous writable open.
             File("${target.path}-journal").delete()
             File("${target.path}-wal").delete()
             File("${target.path}-shm").delete()
-            database = SQLiteDatabase.openDatabase(
-                target.path, null, SQLiteDatabase.OPEN_READONLY
-            )
+            database = openCatalogueReadOnly(target)
         }
+    }
+
+    /**
+     * Streams assets/perfumes.db to a temp file, commits it with an atomic
+     * rename, and verifies the committed bytes against SHA-256 of the asset.
+     * Any mismatch deletes the target and throws, so the caller degrades to
+     * "catalogue unavailable" (the ViewModel surfaces a message) instead of
+     * opening a truncated/corrupt database that could crash a search.
+     */
+    private fun copyCatalogueAsset(target: File) {
+        val parent = target.parentFile ?: throw IOException("Catalogue directory is unknown: $target")
+        parent.mkdirs()
+        // AssetCopy writes "$DB_NAME.tmp", renames it into place and verifies
+        // SHA-256 of the committed bytes; it cleans up partial files on failure.
+        context.assets.open(ASSET_NAME).use { input -> AssetCopy.copyVerified(input, target) }
+    }
+
+    /**
+     * Opens the catalogue strictly read-only. If the on-device copy is corrupt
+     * (e.g. truncated by a previous failed launch), rebuilds it once from the
+     * packaged asset before giving up.
+     */
+    private fun openCatalogueReadOnly(target: File): SQLiteDatabase {
+        repeat(2) { attempt ->
+            try {
+                return SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY)
+            } catch (e: Exception) {
+                if (attempt == 0 && target.exists()) {
+                    target.delete()
+                    copyCatalogueAsset(target)
+                } else {
+                    throw e
+                }
+            }
+        }
+        throw IllegalStateException("Catalogue could not be opened")
     }
 
     private fun db(): SQLiteDatabase =
@@ -320,7 +345,6 @@ class PerfumeRepository(private val context: Context) {
     companion object {
         private const val ASSET_NAME = "perfumes.db"
         private const val DB_NAME = "perfumes_catalogue.db"
-        private const val BUFFER_SIZE = 1024 * 1024
 
         /** Per-token fetch cap for multi-token intersection (popularity-ordered). */
         private const val MULTI_TOKEN_FETCH = 500

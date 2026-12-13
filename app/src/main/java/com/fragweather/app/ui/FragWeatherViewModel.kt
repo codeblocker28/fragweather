@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import com.fragweather.app.data.CustomScentInput
 import com.fragweather.app.data.FragWeatherDatabase
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.PerfumeRepository
@@ -405,47 +406,53 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
         perfumeRepo.concentrationFamily(perfume)
 
     fun addCustomToWardrobe(
-        name: String,
-        brand: String,
-        format: com.fragweather.app.data.WardrobeFormat,
-        accords: List<String>,
-        primarySeason: String
-    ) {
-        val cleanName = name.trim()
-        if (cleanName.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val dao = database.wardrobeDao()
-            val cleanBrand = brand.trim()
-            // One bottle per custom scent: same name+brand updates in place.
-            val existing = dao.getCustomByNameBrand(cleanName, cleanBrand)
-            if (existing != null) {
-                dao.update(
-                    existing.copy(
-                        brand = cleanBrand,
-                        format = format.name,
-                        concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
-                        customAccords = ScoringEngine.encodeCustomAccords(accords),
-                        primarySeason = primarySeason
+            name: String,
+            brand: String,
+            format: com.fragweather.app.data.WardrobeFormat,
+            accords: List<String>,
+            primarySeason: String
+        ) {
+            // Defence in depth: the sheet caps Name/Brand and the accord count, but
+            // the ViewModel is the persistence boundary — strip control/bidi
+            // characters and enforce the same limits here.
+            val cleaned = CustomScentInput.validate(name, brand, accords, primarySeason)
+            val error = cleaned.error
+            if (error != null) {
+                _message.value = error
+                return
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                val dao = database.wardrobeDao()
+                // One bottle per custom scent: same name+brand updates in place.
+                val existing = dao.getCustomByNameBrand(cleaned.name, cleaned.brand)
+                if (existing != null) {
+                    dao.update(
+                        existing.copy(
+                            brand = cleaned.brand,
+                            format = format.name,
+                            concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
+                            customAccords = ScoringEngine.encodeCustomAccords(cleaned.accords),
+                            primarySeason = cleaned.primarySeason
+                        )
                     )
-                )
-                dao.deleteCustomExceptByNameBrand(cleanName, cleanBrand, existing.id)
-                _message.value = "Updated custom ${format.label.lowercase()} “$cleanName” in your wardrobe"
-            } else {
-                dao.insert(
-                    WardrobeItem(
-                        perfumeId = 0,
-                        name = cleanName,
-                        brand = cleanBrand,
-                        format = format.name,
-                        concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
-                        customAccords = ScoringEngine.encodeCustomAccords(accords),
-                        primarySeason = primarySeason
+                    dao.deleteCustomExceptByNameBrand(cleaned.name, cleaned.brand, existing.id)
+                    _message.value = "Updated custom ${format.label.lowercase()} “${cleaned.name}” in your wardrobe"
+                } else {
+                    dao.insert(
+                        WardrobeItem(
+                            perfumeId = 0,
+                            name = cleaned.name,
+                            brand = cleaned.brand,
+                            format = format.name,
+                            concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
+                            customAccords = ScoringEngine.encodeCustomAccords(cleaned.accords),
+                            primarySeason = cleaned.primarySeason
+                        )
                     )
-                )
-                _message.value = "Added custom ${format.label.lowercase()} “$cleanName” to your wardrobe"
+                    _message.value = "Added custom ${format.label.lowercase()} “${cleaned.name}” to your wardrobe"
+                }
             }
         }
-    }
 
     fun onAllQueryChange(newQuery: String) {
         _allQuery.value = newQuery
