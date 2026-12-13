@@ -29,7 +29,6 @@ SHA-256: `866db9c4a351dd0d367add80c558839f934f0062e84ce196da43ea81280faaa1`
 | --- | --- |
 | ![Suitability breakdown](docs/screenshots/detail_suitability.png)<br><sub>Why a bottle fits today — out-of-5 ratings, suitability ring, and plain-English bars.</sub> | ![Concentration and notes](docs/screenshots/detail_notes_wardrobe.png)<br><sub>Real EDT/EDP/Parfum chips, add-to-wardrobe controls, accords, and note pyramid.</sub> |
 
-![About sheet](docs/screenshots/about.png)<br><sub>
 
 ## Features
 
