@@ -231,6 +231,7 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                     weather = weather,
                     viewModel = viewModel,
                     onBack = { detailPerfume = null },
+                    onSwitchPerfume = { detailPerfume = it },
                     modifier = contentModifier
                 )
             } else if (tab == Tab.HOME) {

@@ -1,6 +1,9 @@
 package com.fragweather.app.ui
 
 import androidx.compose.foundation.background
+import com.fragweather.app.data.ConcentrationFamily
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -82,17 +85,33 @@ fun DetailScreen(
     weather: Weather?,
     viewModel: FragWeatherViewModel,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSwitchPerfume: (Perfume) -> Unit = {}
 ) {
     val score = remember(perfume.id, weather) { weather?.let { ScoringEngine.score(perfume, it) } }
     val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
     val inWardrobe = wardrobe.filter { it.perfumeId == perfume.id }
     val accordTerms = remember(perfume.id) { perfume.accords }
-    var format by remember(perfume.id) { mutableStateOf(WardrobeFormat.SPRAY) }
-    var concentration by remember(perfume.id, format) {
-        mutableStateOf(concentrationsFor(perfume, format).first())
+    // Real concentration family from perfumes.db (sibling rows, same brand +
+    // base name). Format/concentration state is keyed by family identity so
+    // switching variants keeps the user's format selection.
+    val familyKey = perfume.brand.lowercase() + "|" + ConcentrationFamily.baseKey(perfume.name)
+    val family by produceState(initialValue = listOf(perfume), perfume.id) {
+        value = viewModel.concentrationFamily(perfume)
     }
+    val sprayVariants = family.filter { !it.isAttarProduct }
+    val attarVariants = family.filter { it.isAttarProduct }
+    val attarAllowed = attarVariants.isNotEmpty()
+    val familyLabels = remember(family) { ConcentrationFamily.familyLabels(family) }
+    fun labelOf(p: Perfume): String = familyLabels[p.id] ?: ConcentrationFamily.label(p)
+    var format by remember(familyKey) {
+        mutableStateOf(if (perfume.isAttarProduct) WardrobeFormat.ATTAR else WardrobeFormat.SPRAY)
+    }
+    var concentration by remember(familyKey, format) {
+        mutableStateOf(labelOf(perfume))
+    }
+    LaunchedEffect(perfume.id, family) { concentration = labelOf(perfume) }
     val occasionFit = remember(perfume.id, format, occasion, weather) {
         weather?.let { viewModel.occasionFitFor(perfume, format == WardrobeFormat.ATTAR) }
     }
@@ -103,12 +122,14 @@ fun DetailScreen(
     }
     val blended = occasionFit?.let { fit -> score?.let { OccasionEngine.blendedTotal(it.total, fit.fit) } }
     fun toggleSave() {
-        // Guard: never save a non-attar catalogue perfume as Attar/Oil
-        // (segmented toggle is disabled for those; this covers legacy state).
-        val effFormat = if (format == WardrobeFormat.ATTAR && !perfume.isAttarProduct) {
-            WardrobeFormat.SPRAY
-        } else format
-        val effConcentration = if (effFormat != format) "EDP" else concentration
+        // Guard: Attar/Oil only for genuine attar variants in perfumes.db
+        // (toggle disabled otherwise; covers legacy/manual state too).
+        val effFormat = when {
+            format == WardrobeFormat.ATTAR && attarAllowed -> WardrobeFormat.ATTAR
+            perfume.isAttarProduct -> WardrobeFormat.ATTAR
+            else -> WardrobeFormat.SPRAY
+        }
+        val effConcentration = labelOf(perfume)
         val existing = inWardrobe.firstOrNull {
             it.wardrobeFormat == effFormat && it.concentration == effConcentration
         }
@@ -376,8 +397,16 @@ fun DetailScreen(
             FwSegmented(
                 options = listOf("Spray", "Attar / Oil"),
                 selectedIndex = if (format == WardrobeFormat.ATTAR) 1 else 0,
-                onSelect = { format = if (it == 1) WardrobeFormat.ATTAR else WardrobeFormat.SPRAY },
-                disabledIndices = if (perfume.isAttarProduct) emptySet() else setOf(1)
+                onSelect = { idx ->
+                    val target = if (idx == 1) WardrobeFormat.ATTAR else WardrobeFormat.SPRAY
+                    format = target
+                    val pool = if (target == WardrobeFormat.ATTAR) attarVariants else sprayVariants
+                    val switchTo = pool.firstOrNull {
+                        labelOf(it) == labelOf(perfume)
+                    } ?: pool.firstOrNull()
+                    if (switchTo != null && switchTo.id != perfume.id) onSwitchPerfume(switchTo)
+                },
+                disabledIndices = if (attarAllowed) emptySet() else setOf(1)
             )
             Spacer(Modifier.height(12.dp))
             @OptIn(ExperimentalLayoutApi::class)
@@ -385,9 +414,17 @@ fun DetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                concentrationsFor(perfume, format).forEach { option ->
-                    FwChip(label = option, active = concentration == option, small = true) {
-                        concentration = option
+                // One chip per real variant row in perfumes.db; tapping a
+                // chip switches the whole screen to that variant's data.
+                val partition = if (format == WardrobeFormat.ATTAR) attarVariants else sprayVariants
+                partition.distinctBy { labelOf(it) }.forEach { variant ->
+                    val optionLabel = labelOf(variant)
+                    FwChip(
+                        label = optionLabel,
+                        active = optionLabel == labelOf(perfume),
+                        small = true
+                    ) {
+                        if (variant.id != perfume.id) onSwitchPerfume(variant)
                     }
                 }
             }
@@ -656,15 +693,6 @@ internal fun dayPctText(perfume: Perfume): String {
 }
 
 private fun formatOptions() = listOf(WardrobeFormat.SPRAY, WardrobeFormat.ATTAR)
-
-private fun concentrationsFor(perfume: Perfume, format: WardrobeFormat): List<String> =
-    // The catalogue carries no concentration column (verified against
-    // perfumes.db schema), so never offer guessed variants like EDT for a
-    // fragrance that may not have one — catalogue sprays are EDP, period.
-    // Attar options exist only for genuine attar/oil products (the format
-    // toggle is disabled otherwise).
-    if (format == WardrobeFormat.ATTAR) listOf("Pure Oil", "Attar", "Musk Oil")
-    else listOf("EDP")
 
 @Composable
 private fun BreakdownBar(label: String, weight: Int, value: Int, helper: String) {

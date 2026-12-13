@@ -68,6 +68,9 @@ interface WardrobeDao {
     @Query("SELECT * FROM wardrobe_items WHERE perfumeId = :perfumeId ORDER BY addedAt DESC LIMIT 1")
     suspend fun getByPerfumeId(perfumeId: Long): WardrobeItem?
 
+    @Query("SELECT * FROM wardrobe_items WHERE perfumeId IN (:ids) ORDER BY addedAt DESC")
+    suspend fun getByPerfumeIds(ids: List<Long>): List<WardrobeItem>
+
     @Query("SELECT * FROM wardrobe_items WHERE perfumeId = 0 AND lower(name) = lower(:name) AND lower(brand) = lower(:brand) ORDER BY addedAt DESC LIMIT 1")
     suspend fun getCustomByNameBrand(name: String, brand: String): WardrobeItem?
 

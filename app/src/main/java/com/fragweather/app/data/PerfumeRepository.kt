@@ -246,6 +246,25 @@ class PerfumeRepository(private val context: Context) {
         return firstRows.filter { it.id in intersection }.take(limit)
     }
 
+    /**
+     * Every real concentration variant of [perfume] in perfumes.db: sibling
+     * rows with the same brand + base name (see [ConcentrationFamily]).
+     * Falls back to just [perfume] if the catalogue is unavailable.
+     */
+    suspend fun concentrationFamily(perfume: Perfume): List<Perfume> =
+        withContext(Dispatchers.IO) {
+            try {
+                ensureCatalogueReady()
+                val rows = queryPerfumes(
+                    "SELECT * FROM perfumes WHERE lower(brand) = lower(?)",
+                    arrayOf(perfume.brand)
+                )
+                ConcentrationFamily.family(rows, perfume)
+            } catch (e: Exception) {
+                listOf(perfume)
+            }
+        }
+
     suspend fun count(): Long = withContext(Dispatchers.IO) {
         ensureCatalogueReady()
         synchronized(lock) {

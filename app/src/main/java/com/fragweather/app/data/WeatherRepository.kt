@@ -1,11 +1,14 @@
 package com.fragweather.app.data
 
+import com.fragweather.app.location.LocationProvider
+
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -131,6 +134,13 @@ class WeatherRepository(private val context: Context) {
         )
     }
 
+    /** Persist the last reverse-geocoded city name for offline fallback. */
+    suspend fun saveDetectedCity(name: String) {
+        store.edit { it[KEY_CITY] = name }
+    }
+
+    suspend fun detectedCity(): String? = store.data.first()[KEY_CITY]
+
     private suspend fun writeCache(w: Weather) {
         store.edit { p ->
             p[KEY_TEMPERATURE] = w.temperatureC
@@ -146,9 +156,13 @@ class WeatherRepository(private val context: Context) {
     }
 
     private fun fetchFromOpenMeteo(lat: Double, lon: Double): Weather {
+        // Privacy rule: coordinates rounded to ~2 decimals before they
+        // leave the device (query) and before they are cached.
+        val rLat = LocationProvider.roundCoord(lat)
+        val rLon = LocationProvider.roundCoord(lon)
         val url = URL(
             "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=$lat&longitude=$lon" +
+                "?latitude=$rLat&longitude=$rLon" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,is_day,weather_code"
         )
         val connection = (url.openConnection() as HttpURLConnection).apply {
@@ -169,8 +183,8 @@ class WeatherRepository(private val context: Context) {
                 windSpeedKmh = current.optDouble("wind_speed_10m", 0.0),
                 isDay = current.optInt("is_day", 1) == 1,
                 weatherCode = current.optInt("weather_code", 0),
-                latitude = lat,
-                longitude = lon,
+                latitude = rLat,
+                longitude = rLon,
                 fetchedAtMillis = System.currentTimeMillis(),
                 fromCache = false
             )
@@ -183,6 +197,7 @@ class WeatherRepository(private val context: Context) {
         const val CACHE_TTL_MILLIS: Long = 2L * 60 * 60 * 1000 // 2 hours
 
         private val KEY_TEMPERATURE = doublePreferencesKey("temperature_2m")
+        private val KEY_CITY = stringPreferencesKey("detected_city_name")
         private val KEY_APPARENT = doublePreferencesKey("apparent_temperature")
         private val KEY_HUMIDITY = intPreferencesKey("relative_humidity_2m")
         private val KEY_WIND = doublePreferencesKey("wind_speed_10m")

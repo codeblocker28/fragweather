@@ -90,12 +90,22 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     private val _cityName = MutableStateFlow("Dhaka")
     val cityName: StateFlow<String> = _cityName.asStateFlow()
 
-    /** Manual preset-city pick from the Home location pill dropdown. */
-    fun selectCity(name: String, latitude: Double, longitude: Double) {
-        lastCoords = Coordinates(latitude, longitude, isFallback = false)
-        _cityName.value = name
-        _locationFallback.value = false
-        viewModelScope.launch { loadWeather(forceRefresh = true) }
+    /**
+     * Resolves the pill label for [coords]: live reverse-geocoded city
+     * (persisted for offline fallback), else the cached detected name,
+     * else "Your location". Fallback coords keep the "Dhaka" label (the
+     * labelled coordinate fallback, never a selectable preset).
+     */
+    private suspend fun resolveCityName(coords: Coordinates): String {
+        if (coords.isFallback) {
+            return weatherRepo.detectedCity() ?: "Dhaka"
+        }
+        val detected = LocationProvider.detectedCityName(getApplication(), coords)
+        if (!detected.isNullOrBlank()) {
+            weatherRepo.saveDetectedCity(detected)
+            return detected
+        }
+        return weatherRepo.detectedCity() ?: "Your location"
     }
 
     private val _query = MutableStateFlow("")
@@ -156,6 +166,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                weatherRepo.detectedCity()?.let { _cityName.value = it }
                 perfumeRepo.ensureCatalogueReady()
                 _catalogueCount.value = perfumeRepo.count()
                 _catalogueReady.value = true
@@ -185,7 +196,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             }
             lastCoords = coords
             _locationFallback.value = coords.isFallback
-            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
+            _cityName.value = resolveCityName(coords)
             loadWeather(forceRefresh = false)
         }
     }
@@ -195,7 +206,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             val coords = LocationProvider.currentCoordinates(getApplication())
             lastCoords = coords
             _locationFallback.value = coords.isFallback
-            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
+            _cityName.value = resolveCityName(coords)
             loadWeather(forceRefresh = true)
         }
     }
@@ -230,7 +241,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
                 val coords = LocationProvider.currentCoordinates(app)
                 lastCoords = coords
                 _locationFallback.value = coords.isFallback
-            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
+            _cityName.value = resolveCityName(coords)
                 val w = withContext(Dispatchers.IO) {
                     weatherRepo.getWeather(coords.latitude, coords.longitude, forceRefresh = true)
                 }
@@ -357,12 +368,22 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     fun addToWardrobe(perfume: Perfume, format: String, concentration: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val dao = database.wardrobeDao()
-            // One bottle per fragrance: re-saving updates the existing entry
-            // (and sweeps any legacy duplicates) instead of inserting a copy.
-            val existing = dao.getByPerfumeId(perfume.id)
+            // One bottle per fragrance family: re-saving or switching to a
+            // sibling concentration updates the existing entry (pointing it
+            // at the selected variant row) instead of adding a duplicate.
+            val familyIds = perfumeRepo.concentrationFamily(perfume).map { it.id }
+            val existing = dao.getByPerfumeIds(familyIds).firstOrNull()
             if (existing != null) {
-                dao.update(existing.copy(format = format, concentration = concentration))
-                dao.deleteByPerfumeIdExcept(perfume.id, existing.id)
+                dao.update(
+                    existing.copy(
+                        perfumeId = perfume.id,
+                        name = perfume.name,
+                        brand = perfume.brand,
+                        format = format,
+                        concentration = concentration
+                    )
+                )
+                familyIds.forEach { dao.deleteByPerfumeIdExcept(it, existing.id) }
                 _message.value = "${perfume.name} wardrobe entry updated"
             } else {
                 dao.insert(
@@ -378,6 +399,10 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Real concentration-variant family for [perfume] from perfumes.db. */
+    suspend fun concentrationFamily(perfume: Perfume): List<Perfume> =
+        perfumeRepo.concentrationFamily(perfume)
 
     fun addCustomToWardrobe(
         name: String,

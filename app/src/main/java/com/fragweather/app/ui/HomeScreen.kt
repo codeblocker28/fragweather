@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.text.style.TextAlign
@@ -160,8 +161,7 @@ fun HomeScreen(
         ) {
             UtilityBar(
                 cityName = cityName,
-                onMyLocation = onUseMyLocation,
-                onCitySelect = { name, lat, lon -> viewModel.selectCity(name, lat, lon) },
+                onLocationTap = onUseMyLocation,
                 onAdd = { showCustomSheet = true }
             )
             Spacer(Modifier.height(24.dp))
@@ -371,85 +371,51 @@ fun HomeScreen(
         )
     }
 }
-private data class FigmaCity(val name: String, val latitude: Double, val longitude: Double)
-
-private val FIGMA_CITIES = listOf(
-    FigmaCity("Dhaka", 23.8103, 90.4125),
-    FigmaCity("Chattogram", 22.3569, 91.7832),
-    FigmaCity("Sylhet", 24.8949, 91.8687)
-)
-
-/** Figma utility bar: glass location pill with city dropdown (left), glass + button (right). */
+/** Utility bar: live-location pill (tap re-detects GPS / requests
+ *  permission — never a preset dropdown) + glass add button (right). */
 @Composable
 private fun UtilityBar(
     cityName: String,
-    onMyLocation: () -> Unit,
-    onCitySelect: (String, Double, Double) -> Unit,
+    onLocationTap: () -> Unit,
     onAdd: () -> Unit
 ) {
-    var open by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = scheme.surface.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
-                shadowElevation = 2.dp,
-                modifier = Modifier.height(32.dp).clickable { open = !open }
+        Surface(
+            onClick = onLocationTap,
+            shape = RoundedCornerShape(50),
+            color = scheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, scheme.outlineVariant),
+            shadowElevation = 2.dp,
+            modifier = Modifier.height(32.dp)
+        ) {
+            Row(
+                Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Outlined.LocationOn,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        cityName,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = scheme.onSurface,
-                        maxLines = 1
-                    )
-                    Icon(
-                        Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-            if (open) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = scheme.surface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = 40.dp)
-                        .width(208.dp)
-                ) {
-                    Column(Modifier.padding(6.dp)) {
-                        CityMenuRow("My location", selected = cityName == "Your location") {
-                            open = false
-                            onMyLocation()
-                        }
-                        FIGMA_CITIES.forEach { city ->
-                            CityMenuRow(city.name, selected = city.name == cityName) {
-                                open = false
-                                onCitySelect(city.name, city.latitude, city.longitude)
-                            }
-                        }
-                    }
-                }
+                Icon(
+                    Icons.Outlined.LocationOn,
+                    contentDescription = "Location — tap to refresh",
+                    tint = scheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    cityName,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = scheme.onSurface,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "Refresh location",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
         Spacer(Modifier.weight(1f))
@@ -468,37 +434,6 @@ private fun UtilityBar(
                     modifier = Modifier.size(20.dp)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun CityMenuRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            color = scheme.onSurface
-        )
-        if (selected) {
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = "Selected",
-                tint = scheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }
