@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fragweather.app.data.WardrobeFormat
 import com.fragweather.app.data.WardrobeItem
+import com.fragweather.app.scoring.Occasion
 import com.fragweather.app.scoring.ScoringEngine
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -110,7 +113,23 @@ fun HomeScreen(
     var showAboutSheet by remember { mutableStateOf(false) }
 
     var mood by remember { mutableStateOf(MoodFilter.ALL) }
+    val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val filteredWardrobe = rankedWardrobe.filter { mood.matches(it, weather) }
+
+    // Wardrobe shelf (#2+) scroll state: always reset to the first card (#2)
+    // whenever the mood/occasion filter, list size, or top-ranked bottle
+    // changes — otherwise the retained LazyListState keeps its old offset
+    // and the shelf appears to open mid-list (e.g. at #7).
+    val shelfState = rememberLazyListState()
+    LaunchedEffect(
+        shelfResetKey(
+            mood.label, occasion.label,
+            filteredWardrobe.firstOrNull()?.item?.id,
+            filteredWardrobe.size
+        )
+    ) {
+        shelfState.scrollToItem(SHELF_START_INDEX)
+    }
 
     Column(
         modifier = modifier
@@ -171,6 +190,18 @@ fun HomeScreen(
         ) {
             items(MoodFilter.entries) { m ->
                 MoodChip(m, selected = mood == m) { mood = m }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // Layer 2b: occasion pill bar — blends 70% weather + 30% occasion fit
+        // into the displayed scores and re-ranks the wardrobe (ALL = unchanged).
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(Occasion.entries) { o ->
+                OccasionChip(o, selected = occasion == o) { viewModel.setOccasion(o) }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -295,7 +326,7 @@ fun HomeScreen(
                             onRemove = { onRemoveWardrobeItem(hero.item) }
                         )
                         Spacer(Modifier.height(14.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(state = shelfState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(filteredWardrobe.drop(1), key = { _, s -> s.item.id }) { idx, scored ->
                                 WardrobeSquareCard(
                                     scored = scored,
@@ -392,6 +423,42 @@ private fun MoodChip(mood: MoodFilter, selected: Boolean, onClick: () -> Unit) {
         )
     }
 }
+
+/** Occasion pill — same Mist & Slate styling as [MoodChip]. */
+@Composable
+private fun OccasionChip(occasion: Occasion, selected: Boolean, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) Color(0xFFDCE3F5) else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) Color(0xFF3B5284) else MaterialTheme.colorScheme.onSurfaceVariant,
+        shadowElevation = 0.dp,
+        modifier = Modifier.clickable {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
+    ) {
+        Text(
+            occasion.label,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+/** Shelf always opens at its first card (#2 overall) after a reset. */
+internal const val SHELF_START_INDEX = 0
+
+/**
+ * Identity of the wardrobe shelf content: changes whenever the mood or
+ * occasion filter, the top-ranked bottle, or the list size changes.
+ * The shelf LaunchedEffect keys on this so scroll resets to #2 on any
+ * re-filter/re-sort (unit-tested in WardrobeCarouselResetTest).
+ */
+internal fun shelfResetKey(moodLabel: String, occasionLabel: String, firstItemId: Long?, filteredSize: Int): String =
+    "$moodLabel|$occasionLabel|${firstItemId ?: -1}|$filteredSize"
 
 /** Flacon/wave brand mark drawn on Canvas: sprayer, neck, bottle outline, wave line. */
 @Composable
@@ -493,7 +560,7 @@ private fun HeroBestMatchCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.55f)) {
                 Text(
-                    "✦ BEST MATCH · ${scored.score?.total ?: "—"}%",
+                    "✦ BEST MATCH · ${if (scored.displayTotal < 0) "—" else scored.displayTotal}%",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
@@ -558,6 +625,16 @@ private fun HeroBestMatchCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
                     maxLines = 2
+                )
+            }
+            scored.occasionTip?.let { tip ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tip,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    maxLines = 1
                 )
             }
         }
@@ -637,7 +714,7 @@ private fun WardrobeSquareCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "${scored.score?.total ?: "—"}%",
+                        "${if (scored.displayTotal < 0) "—" else scored.displayTotal}%",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = ink,

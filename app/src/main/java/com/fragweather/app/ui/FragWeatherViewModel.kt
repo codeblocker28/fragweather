@@ -15,6 +15,9 @@ import com.fragweather.app.data.WeatherRepository
 import com.fragweather.app.data.WardrobeItem
 import com.fragweather.app.location.Coordinates
 import com.fragweather.app.location.LocationProvider
+import com.fragweather.app.scoring.Occasion
+import com.fragweather.app.scoring.OccasionEngine
+import com.fragweather.app.scoring.OccasionFit
 import com.fragweather.app.scoring.ScoreBreakdown
 import com.fragweather.app.scoring.ScoringEngine
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +34,24 @@ import kotlinx.coroutines.withContext
 data class ScoredPerfume(val perfume: Perfume, val score: ScoreBreakdown)
 
 /** A wardrobe bottle with today's suitability (null until weather loads).
- * [accordTerms] are the bottle's top accord names (lowercase) for mood filtering. */
+ * [accordTerms] are the bottle's top accord names (lowercase) for mood filtering.
+ * [occasionFit]/[occasionTip] are set only while a non-ALL occasion is
+ * selected; [displayTotal] is then the blended 70/30 score. */
 data class ScoredWardrobeItem(
     val item: WardrobeItem,
     val score: ScoreBreakdown?,
-    val accordTerms: List<String> = emptyList()
-)
+    val accordTerms: List<String> = emptyList(),
+    val occasionFit: Int? = null,
+    val occasionTip: String? = null
+) {
+    /** Blended display score (or the plain weather total); -1 while unscored. */
+    val displayTotal: Int
+        get() = when {
+            score == null -> -1
+            occasionFit == null -> score.total
+            else -> OccasionEngine.blendedTotal(score.total, occasionFit)
+        }
+}
 
 class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -86,6 +101,24 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     /** Wardrobe ranked by today's suitability %, highest first (#1 = best match). */
     private val _rankedWardrobe = MutableStateFlow<List<ScoredWardrobeItem>>(emptyList())
     val rankedWardrobe: StateFlow<List<ScoredWardrobeItem>> = _rankedWardrobe.asStateFlow()
+
+    /** Selected occasion (ALL = plain 40/35/25 weather scores, unchanged). */
+    private val _selectedOccasion = MutableStateFlow(Occasion.ALL)
+    val selectedOccasion: StateFlow<Occasion> = _selectedOccasion.asStateFlow()
+
+    fun setOccasion(occasion: Occasion) {
+        if (_selectedOccasion.value == occasion) return
+        _selectedOccasion.value = occasion
+        viewModelScope.launch { recomputeRankedWardrobe(wardrobe.value) }
+    }
+
+    /** Occasion fit for the Detail card, or null while ALL/weather unavailable. */
+    fun occasionFitFor(perfume: Perfume, isAttar: Boolean): OccasionFit? {
+        val occasion = _selectedOccasion.value
+        if (occasion == Occasion.ALL) return null
+        val w = _weather.value ?: return null
+        return OccasionEngine.fit(occasion, perfume, perfume.accords, isAttar, w)
+    }
 
     // --- All Fragrances tab: paginated full catalogue with instant FTS4 search ---
     private val _allQuery = MutableStateFlow("")
@@ -240,16 +273,30 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
         val byId = withContext(Dispatchers.IO) {
             runCatching { perfumeRepo.byIds(catalogueIds) }.getOrDefault(emptyList())
         }.associateBy { it.id }
+        val occasion = _selectedOccasion.value
         val ranked = items
             .map { item ->
                 val cataloguePerfume = byId[item.perfumeId]
                 val terms = cataloguePerfume?.let { perfume ->
                     Perfume.parseWeighted(perfume.accordsRaw).take(4).map { t -> t.name.lowercase() }
                 } ?: ScoringEngine.customAccordTerms(item).map { t -> t.name.lowercase() }
-                ScoredWardrobeItem(item, ScoringEngine.scoreWardrobe(item, cataloguePerfume, w), terms)
+                val fit = if (occasion == Occasion.ALL) null else OccasionEngine.fit(
+                    occasion,
+                    cataloguePerfume,
+                    cataloguePerfume?.accords ?: ScoringEngine.customAccordTerms(item),
+                    item.format == "ATTAR",
+                    w
+                )
+                ScoredWardrobeItem(
+                    item,
+                    ScoringEngine.scoreWardrobe(item, cataloguePerfume, w),
+                    terms,
+                    fit?.fit,
+                    fit?.tip
+                )
             }
             .sortedWith(
-                compareByDescending<ScoredWardrobeItem> { it.score?.total ?: -1 }
+                compareByDescending<ScoredWardrobeItem> { it.displayTotal }
                     .thenByDescending { it.item.addedAt }
             )
         _rankedWardrobe.value = ranked
@@ -275,7 +322,12 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             _searching.value = true
             val results = withContext(Dispatchers.IO) {
                 if (!_catalogueReady.value) emptyList()
-                else perfumeRepo.search(newQuery, 40)
+                else perfumeRepo.search(
+                    newQuery, 40,
+                    scoreOf = _weather.value?.let { weather ->
+                        { p: Perfume -> ScoringEngine.score(p, weather).total }
+                    }
+                )
             }
             _searchResults.value = results
             _searching.value = false

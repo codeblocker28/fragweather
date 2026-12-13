@@ -56,14 +56,31 @@ class PerfumeRepository(private val context: Context) {
     private fun db(): SQLiteDatabase =
         database ?: throw IllegalStateException("Catalogue not initialised; call ensureCatalogueReady() first.")
 
-    /** Instant FTS4 search (prefix match per token), popular fragrances first. */
-    suspend fun search(query: String, limit: Int = 40): List<Perfume> = withContext(Dispatchers.IO) {
+    /**
+     * 3-tier hybrid catalogue search:
+     *  1. FTS4 single-token prefix queries intersected in Kotlin (compound
+     *     MATCH with AND returns zero rows on Android SQLite — see
+     *     [queryTokenIntersection]).
+     *  2. Normalized LIKE '%token%' fallback across name/brand/accords/notes
+     *     when tier 1 returns fewer than [LIKE_FALLBACK_THRESHOLD] rows —
+     *     rescues partial/mid-word substrings ("illon", "br540") and
+     *     punctuation-split queries ("al-haramain", "l'eau").
+     *  3. Relevance-first ordering (exact name → name prefix → brand+name →
+     *     partial/note match; ties by suitability via [scoreOf] when the
+     *     caller supplies it, then vote count) so exact title matches are
+     *     never buried under side-note matches.
+     */
+    suspend fun search(
+        query: String,
+        limit: Int = 40,
+        scoreOf: ((Perfume) -> Int)? = null
+    ): List<Perfume> = withContext(Dispatchers.IO) {
         ensureCatalogueReady()
-        val tokens = ftsTokens(query)
+        val tokens = normalizeTokens(query)
         if (tokens.isEmpty()) return@withContext topByVotes(limit)
-        // Last-resort guard: a malformed MATCH must degrade to "no results",
+        // Last-resort guard: a malformed query must degrade to "no results",
         // never crash the search flow with a SQLiteException.
-        runCatching { queryTokenIntersection(tokens, limit) }.getOrDefault(emptyList())
+        runCatching { hybridSearch(tokens, limit, scoreOf) }.getOrDefault(emptyList())
     }
 
     suspend fun topByVotes(limit: Int = 40): List<Perfume> = withContext(Dispatchers.IO) {
@@ -100,43 +117,69 @@ class PerfumeRepository(private val context: Context) {
     suspend fun page(offset: Int, limit: Int, query: String = ""): List<Perfume> =
         withContext(Dispatchers.IO) {
             ensureCatalogueReady()
-            val tokens = ftsTokens(query)
+            val tokens = normalizeTokens(query)
             when {
                 tokens.isEmpty() -> queryPerfumes(
                     "SELECT * FROM perfumes ORDER BY vote_count DESC LIMIT ? OFFSET ?",
                     arrayOf(limit.toString(), offset.toString())
                 )
-                tokens.size == 1 -> runCatching {
-                    queryPerfumes(
-                        """
-                        SELECT p.* FROM perfumes_fts f
-                        JOIN perfumes p ON p.id = f.rowid
-                        WHERE perfumes_fts MATCH ?
-                        ORDER BY p.vote_count DESC
-                        LIMIT ? OFFSET ?
-                        """.trimIndent(),
-                        arrayOf("${tokens.first()}*", limit.toString(), offset.toString())
-                    )
-                }.getOrDefault(emptyList())
                 else -> runCatching {
-                    queryTokenIntersection(tokens, offset + limit).drop(offset)
+                    hybridFetch(tokens, (offset + limit).coerceAtMost(PAGE_FETCH_CAP))
+                        .drop(offset).take(limit)
                 }.getOrDefault(emptyList())
             }
         }
 
+    /** Tier 1 + tier 2 merged fetch (no relevance ordering — see [hybridSearch]). */
+    private fun hybridFetch(tokens: List<String>, fetchLimit: Int): List<Perfume> {
+        val tier1 = runCatching { queryTokenIntersection(tokens, fetchLimit) }
+            .getOrDefault(emptyList())
+        if (!shouldLikeFallback(tier1.size)) return tier1
+        val merged = LinkedHashMap<Long, Perfume>()
+        tier1.forEach { merged[it.id] = it }
+        runCatching { likeFallback(tokens, LIKE_FETCH) }
+            .getOrDefault(emptyList())
+            .forEach { merged.putIfAbsent(it.id, it) }
+        return merged.values.toList()
+    }
+
+    /** Tier 1+2 fetch with tier-3 relevance-first ordering applied. */
+    private fun hybridSearch(
+        tokens: List<String>,
+        limit: Int,
+        scoreOf: ((Perfume) -> Int)?
+    ): List<Perfume> {
+        val merged = hybridFetch(tokens, maxOf(limit, LIKE_FETCH))
+        return merged.sortedWith(
+            compareBy<Perfume> { relevanceTier(it, tokens) }
+                .thenByDescending { scoreOf?.invoke(it) ?: 0 }
+                .thenByDescending { it.voteCount }
+        ).take(limit)
+    }
+
     /**
-     * Sanitizes a raw query into alphanumeric FTS tokens: split on any
-     * non-letter/digit run, so quotes/operators/punctuation in user input
-     * can never become MATCH syntax. (" ` * ^ ( ) : - OR AND NOT NEAR and
-     * any other input can only ever produce plain `token*` prefix terms.)
-     * Bounds: each token capped at 64 chars, at most 8 tokens — hostile or
-     * pasted input stays a cheap, well-formed query.
+     * Normalized substring fallback: every token must appear (case-insensitive
+     * LIKE) in at least one of name/brand/accords/notes. Rescues mid-word
+     * substrings the FTS prefix tier cannot match ("illon" → Million,
+     * "br540" → Baccarat Rouge 540 style codes) and punctuation-split
+     * queries whose tokens are too common for the capped FTS fetch.
      */
-    private fun ftsTokens(query: String): List<String> = query
-        .split(Regex("[^\\p{L}\\p{N}]+"))
-        .map { it.trim().take(64) }
-        .filter { it.isNotEmpty() }
-        .take(8)
+    private fun likeFallback(tokens: List<String>, limit: Int): List<Perfume> {
+        if (tokens.isEmpty()) return emptyList()
+        val cols = listOf(
+            "lower(name)", "lower(brand)", "lower(accords)", "lower(notes_top)",
+            "lower(notes_middle)", "lower(notes_base)", "lower(notes_flat)"
+        )
+        val group = cols.joinToString(" OR ") { "$it LIKE ? ESCAPE '\\'" }
+        val where = tokens.joinToString(" AND ") { "($group)" }
+        val args = tokens.flatMap { t ->
+            List(cols.size) { "%${escapeLike(t)}%" }
+        } + limit.toString()
+        return queryPerfumes(
+            "SELECT * FROM perfumes WHERE $where ORDER BY vote_count DESC LIMIT ?",
+            args.toTypedArray()
+        )
+    }
 
     private fun querySingleToken(token: String, limit: Int): List<Perfume> {
         val sql = """
@@ -234,6 +277,66 @@ class PerfumeRepository(private val context: Context) {
 
         /** Per-token fetch cap for multi-token intersection (popularity-ordered). */
         private const val MULTI_TOKEN_FETCH = 500
+
+        /** Tier-2 LIKE fallback runs when the FTS tier returns fewer rows. */
+        internal const val LIKE_FALLBACK_THRESHOLD = 15
+
+        /** Max rows pulled per LIKE fallback query (popularity-ordered). */
+        private const val LIKE_FETCH = 500
+
+        /** Cap on merged fetch for paged All-tab queries. */
+        private const val PAGE_FETCH_CAP = 1000
+
+        /**
+         * Sanitizes a raw query into clean lowercase alphanumeric tokens:
+         * split on any non-letter/digit run, so punctuation (- ' . * "),
+         * quotes and MATCH operators (OR/AND/NOT/NEAR/^/:/etc.) can never
+         * become MATCH syntax — "al-haramain" and "al haramain" both yield
+         * [al, haramain], "l'eau" yields [l, eau], "a*men" yields [a, men].
+         * Bounds: each token capped at 64 chars, at most 8 tokens.
+         */
+        internal fun normalizeTokens(query: String): List<String> = query
+            .lowercase()
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .map { it.trim().take(64) }
+            .filter { it.isNotEmpty() }
+            .take(8)
+
+        /** Lowercase, punctuation-to-space, whitespace-collapsed text for tier matching. */
+        internal fun normalizeText(s: String): String = s
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+            .replace(Regex(" +"), " ")
+
+        /** Escapes LIKE wildcards in a user token (paired with ESCAPE '\'). */
+        internal fun escapeLike(token: String): String =
+            token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+        /** Tier-2 trigger: FTS prefix search found too little to be trusted alone. */
+        internal fun shouldLikeFallback(ftsResultCount: Int): Boolean =
+            ftsResultCount < LIKE_FALLBACK_THRESHOLD
+
+        /**
+         * Relevance tier (lower is better), computed on normalized text:
+         *  0 exact name match · 1 name prefix match · 2 every token present in
+         *  name+brand · 3 any token in name/brand · 4 any token only in
+         *  accords/notes · 5 no token anywhere (should not happen post-fetch).
+         */
+        internal fun relevanceTier(p: Perfume, tokens: List<String>): Int {
+            if (tokens.isEmpty()) return 5
+            val q = tokens.joinToString(" ")
+            val nameN = normalizeText(p.name)
+            val brandN = normalizeText(p.brand)
+            if (nameN == q) return 0
+            if (nameN.startsWith(q)) return 1
+            val nameBrand = "$nameN $brandN"
+            if (tokens.all { it in nameBrand }) return 2
+            if (tokens.any { it in nameN || it in brandN }) return 3
+            val rest = (p.accordsRaw + " " + p.notesFlatRaw).lowercase()
+            if (tokens.any { it in rest }) return 4
+            return 5
+        }
 
         /**
          * Must match `PRAGMA user_version` in scripts/build_perfumes_db.py.

@@ -59,11 +59,15 @@ fun DetailScreen(
     modifier: Modifier = Modifier
 ) {
     val score = remember(perfume.id, weather) { weather?.let { ScoringEngine.score(perfume, it) } }
+    val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
     val inWardrobe = wardrobe.filter { it.perfumeId == perfume.id }
     var format by remember(perfume.id) { mutableStateOf(WardrobeFormat.SPRAY) }
     var concentration by remember(perfume.id, format) {
         mutableStateOf(if (format == WardrobeFormat.ATTAR) "Pure Oil" else "EDP")
+    }
+    val occasionFit = remember(perfume.id, format, occasion, weather) {
+        weather?.let { viewModel.occasionFitFor(perfume, format == WardrobeFormat.ATTAR) }
     }
     val haptic = LocalHapticFeedback.current
 
@@ -134,6 +138,29 @@ fun DetailScreen(
                                 BreakdownBar("Accord physics (35%)", score.accordPhysics)
                                 Spacer(Modifier.height(6.dp))
                                 BreakdownBar("Humidity / wind (25%)", score.projection)
+                            }
+                            occasionFit?.let { fit ->
+                                Spacer(Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) {
+                                    Text(
+                                        "${occasion.label} fit · ${fit.fit}%",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    fit.tip,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
                             }
                         }
                     }
