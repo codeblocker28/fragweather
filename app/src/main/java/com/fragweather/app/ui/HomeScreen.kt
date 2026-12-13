@@ -353,7 +353,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(52.dp))
+            Spacer(Modifier.height(72.dp))
         }
     }
 
@@ -582,14 +582,14 @@ private fun HeaderCircleButton(
     }
 }
 
-private fun greetingText(): String {
-    val hour = java.time.LocalTime.now().hour
-    return when {
-        hour < 12 -> "Good morning"
-        hour < 18 -> "Good afternoon"
-        else -> "Good evening"
-    }
+internal fun greetingForHour(hour: Int): String = when {
+    hour in 5..11 -> "Good morning"
+    hour in 12..16 -> "Good afternoon"
+    hour in 17..20 -> "Good evening"
+    else -> "Good night" // 21..23 and 00..04
 }
+
+private fun greetingText(): String = greetingForHour(java.time.LocalTime.now().hour)
 
 
 /** Figma hero: white elevated card, tone BEST MATCH pill, bottle remove
@@ -744,70 +744,70 @@ private fun WardrobeSquareCard(
     val scheme = MaterialTheme.colorScheme
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = scheme.surface.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier
-            .width(148.dp)
-            .clickable(enabled = isCatalogue) { onClick() }
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "#$rank",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = scheme.onSurfaceVariant
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onRemove()
-                    },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "Remove ${item.name} from wardrobe",
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.size(13.dp)
+            shape = RoundedCornerShape(22.dp),
+            color = scheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, scheme.outlineVariant),
+            modifier = Modifier
+                .width(148.dp)
+                .clickable(enabled = isCatalogue) { onClick() }
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "#$rank",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = scheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onRemove()
+                        },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Remove ${item.name} from wardrobe",
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
+                ScoreRingValue(
+                    value = if (scored.displayTotal < 0) null else scored.displayTotal,
+                    size = 48.dp,
+                    strokeWidth = 4.dp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    item.name,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    item.brand,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                TypeBadge(
+                    if (item.perfumeId == 0L) "Custom" else item.concentration.ifBlank { "—" }
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            ScoreRingValue(
-                value = if (scored.displayTotal < 0) null else scored.displayTotal,
-                size = 54.dp,
-                strokeWidth = 4.dp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                item.name,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.3).sp
-                ),
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Text(
-                item.brand,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(10.dp))
-            TypeBadge(
-                if (item.perfumeId == 0L) "Custom" else item.concentration.ifBlank { "—" }
-            )
         }
-    }
 }
 
 /** Figma dashed trailing shelf card: "Add an unlisted attar or bottle". */
