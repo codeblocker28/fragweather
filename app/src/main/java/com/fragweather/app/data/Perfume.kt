@@ -46,7 +46,24 @@ data class Perfume(
     val notesFlat: List<WeightedTerm> get() = parseWeighted(notesFlatRaw)
     val mainAccord: String? get() = accords.firstOrNull()?.name
 
+    /**
+     * True only for genuine attar/oil catalogue products (name/brand/
+     * collection tokens include attar, oil, mukhallat, or dehn). Spray
+     * houses' EDPs never qualify, so Detail disables the Attar/Oil format
+     * for them (custom scents choose attar freely in the add sheet).
+     */
+    val isAttarProduct: Boolean
+        get() {
+            val tokens = (name + " " + brand + " " + collection)
+                .lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .toSet()
+            return tokens.any { it in ATTAR_TOKENS }
+        }
+
     companion object {
+        private val ATTAR_TOKENS = setOf("attar", "oil", "mukhallat", "dehn", "dehnal")
+
         /** Parses "Orange:100|Bergamot:28" into terms sorted by score desc. */
         fun parseWeighted(raw: String): List<WeightedTerm> {
             if (raw.isBlank()) return emptyList()
@@ -55,9 +72,14 @@ data class Perfume(
                     val idx = part.lastIndexOf(':')
                     if (idx <= 0) null
                     else {
-                        val name = part.substring(0, idx).trim()
+                        // Drop blank names incl. non-breaking-space-only segments
+                        // (Kotlin trim() does not strip NBSP) so no empty pill renders.
+                        val name = part.substring(0, idx).trim().trim(' ')
                         val score = part.substring(idx + 1).trim().toIntOrNull() ?: 0
-                        if (name.isEmpty()) null else WeightedTerm(name, score)
+                        if (name.isEmpty() || name.all {
+                                it.isWhitespace() || it == ' ' || it == '​' || it == '‌' || it == '‍' || it == '﻿'
+                            }) null
+                        else WeightedTerm(name, score)
                     }
                 }
                 .sortedByDescending { it.score }

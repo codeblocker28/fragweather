@@ -1,31 +1,38 @@
 package com.fragweather.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
- * LOCKED Mist & Slate palette (see AGENTS.md). Wallpaper dynamic colour is
- * DISABLED (dynamicColor = false): never call dynamic*ColorScheme here.
- * Follows system Light/Dark automatically.
+ * Mist & Slate palette, aligned to the Figma tokens in Color.kt
+ * (canvas #F7F8FC, ink #1A2238, steel #3B5284, sage #2E7D6B accent).
+ * Wallpaper dynamic colour is DISABLED (dynamicColor = false): never call
+ * dynamic*ColorScheme here. Follows system Light/Dark automatically.
  *
- * Light: periwinkle-mist canvas #EEF1F8, white elevated surfaces,
+ * Light: figma canvas #F7F8FC, frosted white elevated surfaces,
  *        ice-blue tonal containers #DCE3F5, pill track #E3E7F2,
- *        deep slate-indigo primary #3B5284, obsidian ink #14171F,
- *        muted slate secondary text #5A6275.
+ *        slate-indigo primary #3B5284, sage tertiary #2E7D6B,
+ *        ink #1A2238, muted slate #5A657D.
  * Dark:  midnight-slate canvas #10131C, indigo-charcoal cards #191E2C,
  *        periwinkle tonal containers #252D42, soft periwinkle primary
- *        #9EB4E8, mist ink #EEF1F8.
+ *        #9EB4E8, mist ink #EEF1F8 (Figma prototype is light-only; the
+ *        dark family is the established midnight extension of the tokens).
  */
-private val MistCanvas = Color(0xFFEEF1F8)
+private val MistCanvas = Figma.Canvas
 private val IceContainer = Color(0xFFDCE3F5)
 private val PillTrack = Color(0xFFE3E7F2)
-private val SlatePrimary = Color(0xFF3B5284)
-private val ObsidianInk = Color(0xFF14171F)
-private val SlateSecondary = Color(0xFF5A6275)
+private val SlatePrimary = Figma.Steel
+private val ObsidianInk = Figma.Ink
+private val SlateSecondary = Figma.Muted
+private val SageAccent = Figma.Sage
+private val SageContainer = Color(0xFFDDEAE5)
 
 private val MidnightCanvas = Color(0xFF10131C)
 private val IndigoCard = Color(0xFF191E2C)
@@ -43,9 +50,9 @@ private val LightScheme = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = PillTrack,
     onSecondaryContainer = ObsidianInk,
-    tertiary = SlateSecondary,
+    tertiary = SageAccent,
     onTertiary = Color.White,
-    tertiaryContainer = PillTrack,
+    tertiaryContainer = SageContainer,
     onTertiaryContainer = ObsidianInk,
     error = Color(0xFFBA1C1C),
     onError = Color.White,
@@ -57,15 +64,15 @@ private val LightScheme = lightColorScheme(
     onSurface = ObsidianInk,
     surfaceVariant = IceContainer,
     onSurfaceVariant = SlateSecondary,
-    surfaceDim = Color(0xFFD9DFEE),
+    surfaceDim = Color(0xFFE6EAF3),
     surfaceBright = Color.White,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F7FC),
-    surfaceContainer = Color(0xFFEDF0F8),
-    surfaceContainerHigh = Color(0xFFE3E8F4),
-    surfaceContainerHighest = Color(0xFFD8E0F0),
+    surfaceContainerLow = Color(0xFFFAFBFD),
+    surfaceContainer = Color(0xFFF1F3F9),
+    surfaceContainerHigh = Color(0xFFE9EDF6),
+    surfaceContainerHighest = Color(0xFFDFE4F0),
     outline = Color(0xFF7C869E),
-    outlineVariant = Color(0xFFC3CBDE),
+    outlineVariant = Color(0xFFE7EAF1),
     inverseSurface = ObsidianInk,
     inverseOnSurface = MistCanvas,
     inversePrimary = PeriwinklePrimary
@@ -80,7 +87,7 @@ private val DarkScheme = darkColorScheme(
     onSecondary = MidnightCanvas,
     secondaryContainer = PeriwinkleContainer,
     onSecondaryContainer = MistInk,
-    tertiary = MutedPeriwinkle,
+    tertiary = Color(0xFF6FAF9E),
     onTertiary = MidnightCanvas,
     tertiaryContainer = PeriwinkleContainer,
     onTertiaryContainer = MistInk,
@@ -121,6 +128,14 @@ fun FragWeatherTheme(
     MaterialTheme(
         colorScheme = if (darkTheme) DarkScheme else LightScheme,
         typography = FragTypography,
+        // Figma radii: controls 12dp, cards 22dp, hero/sheets 28dp, pills full.
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(22.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        ),
         content = content
     )
 }

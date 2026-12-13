@@ -11,7 +11,7 @@ conditions, so the bottle you reach for actually fits the day.
 — `FragWeather-v1.0.0.apk` (33,325,770 bytes), signed release build
 (apksigner-verified, v2/v3).
 
-SHA-256: `2bd90fd25234c4b1a6f7a5c255dc6a2d2cacc4a846531c1710c378f7181f1a0f`
+SHA-256: `959c0a1eac45773d802373ba457c41033acef38ef4b057af6d5f14cfa7f44b14`
 
 > **Upgrading from a debug build?** Debug and release APKs are signed with
 > different keys, so Android treats them as different apps and will refuse

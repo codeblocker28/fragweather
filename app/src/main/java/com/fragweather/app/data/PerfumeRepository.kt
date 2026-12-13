@@ -134,7 +134,7 @@ class PerfumeRepository(private val context: Context) {
     private fun hybridFetch(tokens: List<String>, fetchLimit: Int): List<Perfume> {
         val tier1 = runCatching { queryTokenIntersection(tokens, fetchLimit) }
             .getOrDefault(emptyList())
-        if (!shouldLikeFallback(tier1.size)) return tier1
+        if (!shouldRunLike(tokens, tier1.size)) return tier1
         val merged = LinkedHashMap<Long, Perfume>()
         tier1.forEach { merged[it.id] = it }
         runCatching { likeFallback(tokens, LIKE_FETCH) }
@@ -145,16 +145,21 @@ class PerfumeRepository(private val context: Context) {
 
     /** Tier 1+2 fetch with tier-3 relevance-first ordering applied. */
     private fun hybridSearch(
-        tokens: List<String>,
-        limit: Int,
-        scoreOf: ((Perfume) -> Int)?
+    tokens: List<String>,
+    limit: Int,
+    scoreOf: ((Perfume) -> Int)?
     ): List<Perfume> {
-        val merged = hybridFetch(tokens, maxOf(limit, LIKE_FETCH))
-        return merged.sortedWith(
-            compareBy<Perfume> { relevanceTier(it, tokens) }
-                .thenByDescending { scoreOf?.invoke(it) ?: 0 }
-                .thenByDescending { it.voteCount }
-        ).take(limit)
+    val merged = hybridFetch(tokens, maxOf(limit, LIKE_FETCH))
+    // Ordering: prominence group (exact | name-embedded query | partial |
+    // accords/notes), then votes DESC, then suitability DESC. Prefix and
+    // word-boundary name matches share one group so a popular
+    // word-boundary hit ("Hawas Ice", 8.4k votes) is not buried under
+    // 100 obscure "Iceberg…" prefix flankers (<1k votes each).
+    return merged.sortedWith(
+        compareBy<Perfume> { relevanceGroup(relevanceTier(it, tokens)) }
+            .thenByDescending { it.voteCount }
+            .thenByDescending { scoreOf?.invoke(it) ?: 0 }
+    ).take(limit)
     }
 
     /**
@@ -174,9 +179,32 @@ class PerfumeRepository(private val context: Context) {
         val where = tokens.joinToString(" AND ") { "($group)" }
         val args = tokens.flatMap { t ->
             List(cols.size) { "%${escapeLike(t)}%" }
-        } + limit.toString()
+        }.toMutableList()
+        var orderBy = "ORDER BY vote_count DESC"
+        if (tokens.size == 1) {
+            // Single-token pools are relevance-ordered IN SQL so the wide
+            // fetch (LIMIT 500) keeps word-boundary hits like "Hawas Ice"
+            // ("ice") ahead of popular partial substrings before the
+            // Kotlin tier sort: exact > prefix > word-boundary > brand/
+            // substring > accords/notes, ties by votes.
+            val t = escapeLike(tokens[0])
+            orderBy = """
+                ORDER BY
+                  CASE
+                    WHEN lower(name) = ? THEN 0
+                    WHEN lower(name) LIKE ? || '%' ESCAPE '\' THEN 1
+                    WHEN lower(name) LIKE '% ' || ? || '%' ESCAPE '\' THEN 2
+                    WHEN lower(brand) LIKE '%' || ? || '%' ESCAPE '\'
+                      OR lower(name) LIKE '%' || ? || '%' ESCAPE '\' THEN 3
+                    ELSE 4
+                  END,
+                  vote_count DESC
+            """.trimIndent()
+            repeat(5) { args += t }
+        }
+        args += limit.toString()
         return queryPerfumes(
-            "SELECT * FROM perfumes WHERE $where ORDER BY vote_count DESC LIMIT ?",
+            "SELECT * FROM perfumes WHERE $where $orderBy LIMIT ?",
             args.toTypedArray()
         )
     }
@@ -318,10 +346,12 @@ class PerfumeRepository(private val context: Context) {
             ftsResultCount < LIKE_FALLBACK_THRESHOLD
 
         /**
-         * Relevance tier (lower is better), computed on normalized text:
-         *  0 exact name match · 1 name prefix match · 2 every token present in
-         *  name+brand · 3 any token in name/brand · 4 any token only in
-         *  accords/notes · 5 no token anywhere (should not happen post-fetch).
+         * Relevance tier (lower is better), computed on normalized text —
+         * strict priority: 0 exact full-name match · 1 name starts with the
+         * query · 2 every token is a whole word in the name (word-boundary
+         * match, e.g. "ice" in "Hawas Ice") · 3 all tokens present in
+         * name+brand combined, or any token as substring of name/brand ·
+         * 4 only in accords/notes · 5 no token anywhere.
          */
         internal fun relevanceTier(p: Perfume, tokens: List<String>): Int {
             if (tokens.isEmpty()) return 5
@@ -330,13 +360,37 @@ class PerfumeRepository(private val context: Context) {
             val brandN = normalizeText(p.brand)
             if (nameN == q) return 0
             if (nameN.startsWith(q)) return 1
+            val nameWords = nameN.split(" ")
+            if (tokens.all { it in nameWords }) return 2
             val nameBrand = "$nameN $brandN"
-            if (tokens.all { it in nameBrand }) return 2
-            if (tokens.any { it in nameN || it in brandN }) return 3
+            if (tokens.all { it in nameBrand } || tokens.any { it in nameN || it in brandN }) return 3
             val rest = (p.accordsRaw + " " + p.notesFlatRaw).lowercase()
             if (tokens.any { it in rest }) return 4
             return 5
         }
+
+        /**
+         * Prominence group for ordering: exact(0) | name-embedded query —
+         * prefix or whole-word tier (1) | partial name/brand (2) |
+         * accords/notes only (3). Within a group, votes DESC then
+         * suitability DESC decide (see hybridSearch).
+         */
+        internal fun relevanceGroup(tier: Int): Int = when (tier) {
+            0 -> 0
+            1, 2 -> 1
+            3 -> 2
+            else -> 3
+        }
+
+        /**
+         * Tier-2 trigger: too few FTS hits, OR a short (≤3 char) single-token
+         * query. Short queries like "ice" always run the LIKE fallback too:
+         * the FTS prefix tier is vote-capped and can truncate "Hawas Ice"
+         * out of the pool before relevance ranking ever sees it.
+         */
+        internal fun shouldRunLike(tokens: List<String>, ftsResultCount: Int): Boolean =
+            shouldLikeFallback(ftsResultCount) ||
+                (tokens.size == 1 && tokens[0].length <= 3)
 
         /**
          * Must match `PRAGMA user_version` in scripts/build_perfumes_db.py.

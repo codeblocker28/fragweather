@@ -82,11 +82,38 @@ class OccasionEngineTest {
     }
 
     @Test
-    fun `tips are format aware`() {
-        assertTrue(fit(Occasion.OFFICE, officeFresh).tip.contains("spray"))
-        assertTrue(fit(Occasion.DATE, dateVanilla, attar = true).tip.contains("dab"))
-        assertEquals("2–3 dabs · project for Party", OccasionEngine.tip(Occasion.PARTY, true, 3.0f))
-        assertEquals("", OccasionEngine.tip(Occasion.ALL, false, 3.0f))
+    fun `occasion insights are fragrance specific with sillage and day split`() {
+        // Party + soft 2.0/5 sillage: crowd-fade reason + numeric tip.
+        val softParty = fit(
+            Occasion.PARTY,
+            perfume(9, "Soft One", 2.0f, 3.0f, 30, 70, "citrus:100|fresh:80")
+        )
+        assertTrue(softParty.reason.contains("fades fast in a crowd"))
+        assertTrue(softParty.tip.contains("2.0/5"))
+
+        // Date + warm vanilla accords: tip names the actual accord.
+        val date = fit(Occasion.DATE, dateVanilla)
+        assertTrue(date.tip.contains("vanilla"))
+        assertTrue(date.reason.contains("warm"))
+
+        // Office + daytime fresh scent: reason cites the day split.
+        val office = fit(Occasion.OFFICE, officeFresh)
+        assertTrue(office.reason.contains("Day"))
+        assertTrue(office.tip.contains("% Day"))
+
+        // Office + beast sillage: reason cites strong sillage.
+        val beast = fit(Occasion.OFFICE, beastOud)
+        assertTrue(beast.reason.contains("sillage"))
+
+        // No spray/dab counts in any specific tip or reason.
+        listOf(softParty, date, office, beast).forEach { f ->
+            assertTrue(
+                !f.tip.contains("spray", ignoreCase = true) &&
+                    !f.tip.contains("dab", ignoreCase = true) &&
+                    !f.reason.contains("spray", ignoreCase = true) &&
+                    !f.reason.contains("dab", ignoreCase = true)
+            )
+        }
     }
 
     @Test

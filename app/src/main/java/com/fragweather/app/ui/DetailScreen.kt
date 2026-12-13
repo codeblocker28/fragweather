@@ -1,6 +1,27 @@
 package com.fragweather.app.ui
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.rememberCoroutineScope
+import java.util.Locale
+import com.fragweather.app.scoring.OccasionEngine
+import com.fragweather.app.scoring.Occasion
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +46,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,10 +62,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.WardrobeFormat
@@ -53,6 +78,7 @@ import kotlin.math.roundToInt
 @Composable
 fun DetailScreen(
     perfume: Perfume,
+    backLabel: String = "Back",
     weather: Weather?,
     viewModel: FragWeatherViewModel,
     onBack: () -> Unit,
@@ -62,353 +88,651 @@ fun DetailScreen(
     val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
     val inWardrobe = wardrobe.filter { it.perfumeId == perfume.id }
+    val accordTerms = remember(perfume.id) { perfume.accords }
     var format by remember(perfume.id) { mutableStateOf(WardrobeFormat.SPRAY) }
     var concentration by remember(perfume.id, format) {
-        mutableStateOf(if (format == WardrobeFormat.ATTAR) "Pure Oil" else "EDP")
+        mutableStateOf(concentrationsFor(perfume, format).first())
     }
     val occasionFit = remember(perfume.id, format, occasion, weather) {
         weather?.let { viewModel.occasionFitFor(perfume, format == WardrobeFormat.ATTAR) }
     }
     val haptic = LocalHapticFeedback.current
 
-    Box(modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 64.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            // Header (opaque)
-            OpaqueCard {
-                Column {
-                    Text(perfume.brand.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(perfume.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            Text(if (perfume.ratingAvg > 0f) "%.2f".format(perfume.ratingAvg) else "—", fontWeight = FontWeight.Bold)
-                        }
-                        Text("${"%,d".format(perfume.voteCount)} votes", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        perfume.year?.let { Text(it.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (perfume.gender.isNotBlank()) {
-                            Text(perfume.gender.replaceFirstChar { c -> c.uppercase() }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (perfume.perfumers.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("Perfumer: ${perfume.perfumers}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val stats = mutableListOf<String>()
-                    if (perfume.longevityAvg > 0f) stats.add("Longevity ${perfume.longevityAvg.round1()}/5")
-                    if (perfume.sillageAvg > 0f) stats.add("Sillage ${perfume.sillageAvg.round1()}/5")
-                    if (perfume.priceValueAvg > 0f) stats.add("Value ${perfume.priceValueAvg.round1()}/5")
-                    if (stats.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            stats.forEach { NoteChip(it) }
-                        }
-                    }
+    val savedHere = inWardrobe.any {
+        it.wardrobeFormat == format && it.concentration == concentration
+    }
+    val blended = occasionFit?.let { fit -> score?.let { OccasionEngine.blendedTotal(it.total, fit.fit) } }
+    fun toggleSave() {
+        // Guard: never save a non-attar catalogue perfume as Attar/Oil
+        // (segmented toggle is disabled for those; this covers legacy state).
+        val effFormat = if (format == WardrobeFormat.ATTAR && !perfume.isAttarProduct) {
+            WardrobeFormat.SPRAY
+        } else format
+        val effConcentration = if (effFormat != format) "EDP" else concentration
+        val existing = inWardrobe.firstOrNull {
+            it.wardrobeFormat == effFormat && it.concentration == effConcentration
+        }
+        if (existing != null) viewModel.removeFromWardrobe(existing)
+        else viewModel.addToWardrobe(perfume, effFormat.name, effConcentration)
+    }
+
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var addCardTop by remember { mutableStateOf(0) }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp)
+            .padding(top = 8.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Back pill (left) + community rating (right)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 2.dp
+            ) {
+                Row(
+                    Modifier.padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.ChevronLeft,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        backLabel,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
-
-            // Suitability ring + breakdown (opaque)
-            OpaqueCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ScoreRing(score, size = 132.dp, strokeWidth = 8.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Today’s suitability", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        if (weather == null) {
-                            Text("Waiting for weather…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            Text(
-                                "${weather.apparentTemperatureC.roundToInt()}°C RealFeel · ${weather.humidityPercent}% humidity · ${weather.windSpeedKmh.roundToInt()} km/h wind",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            if (score != null) {
-                                BreakdownBar("Seasonal votes (40%)", score.seasonal)
-                                Spacer(Modifier.height(6.dp))
-                                BreakdownBar("Accord physics (35%)", score.accordPhysics)
-                                Spacer(Modifier.height(6.dp))
-                                BreakdownBar("Humidity / wind (25%)", score.projection)
-                            }
-                            occasionFit?.let { fit ->
-                                Spacer(Modifier.height(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        "${occasion.label} fit · ${fit.fit}%",
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    fit.tip,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-                    }
-                }
-                if (score != null) {
-                    Spacer(Modifier.height(12.dp))
-                    score.notes.forEach { note ->
-                        Text("•  $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(2.dp))
-                    }
-                }
-            }
-
-            // Add to wardrobe (spray vs attar/oil)
-            OpaqueCard {
-                SectionTitle("Add to my wardrobe")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    formatOptions().forEach { option ->
-                        val selected = format == option
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(
-                                    if (selected) 2.dp else 1.dp,
-                                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clickable { format = option },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(option.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                Text(option.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Concentration", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    concentrationsFor(format).forEach { option ->
-                        val selected = concentration == option
-                        Surface(
-                            modifier = Modifier.clickable { concentration = option },
-                            shape = RoundedCornerShape(50),
-                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                option,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-                if (inWardrobe.isEmpty()) {
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.addToWardrobe(perfume, format.name, concentration)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = jetCtaButtonColors()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add ${format.label.lowercase()} to wardrobe")
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        inWardrobe.forEach { item ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        "${if (item.wardrobeFormat == WardrobeFormat.ATTAR) "Attar / Oil" else "Spray"} · ${item.concentration}",
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        viewModel.removeFromWardrobe(item)
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove from wardrobe")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Main accords
-            OpaqueCard {
-                SectionTitle("Main accords")
-                if (perfume.accords.isEmpty()) {
-                    Text("No accords listed for this fragrance.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    perfume.accords.take(8).forEach { term ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(term.name.replaceFirstChar { it.uppercase() }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(term.score.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { (term.score / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            drawStopIndicator = {},
-                            gapSize = 0.dp
+            Spacer(Modifier.weight(1f))
+            if (perfume.ratingAvg > 0f) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(
+                        Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFC2953E),
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        "%.2f".format(perfume.ratingAvg),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
                         )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                }
-            }
-
-            // Notes pyramid
-            OpaqueCard {
-                SectionTitle("Notes")
-                NotesBlock("Top", perfume.notesTop)
-                Spacer(Modifier.height(18.dp))
-                NotesBlock("Middle", perfume.notesMiddle)
-                Spacer(Modifier.height(18.dp))
-                NotesBlock("Base", perfume.notesBase)
-                if (perfume.notesFlatRaw.isNotBlank() && perfume.notesTop.isEmpty()) {
-                    Spacer(Modifier.height(18.dp))
-                    NotesBlock("Flat", perfume.notesFlat)
-                }
-            }
-
-            // Seasonal votes
-            OpaqueCard {
-                SectionTitle("Community seasons")
-                SeasonBars(perfume)
-            }
-
-            if (perfume.description.isNotBlank()) {
-                OpaqueCard {
-                    SectionTitle("About")
-                    Text(perfume.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    )
+                    Text(
+                        "· ${"%,d".format(perfume.voteCount)}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        // Floating glass back button
-        GlassSurface(
-            Modifier
-                .statusBarsPadding()
-                .padding(16.dp)
-                .size(48.dp)
+        // Hero card: concentration eyebrow, name, brand/year/perfumer, stat tiles
+        OpaqueCard(shape = RoundedCornerShape(28.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    FwEyebrow(concentration)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        perfume.name,
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 32.sp,
+                            lineHeight = 33.sp,
+                            letterSpacing = (-0.96).sp
+                        )
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    // Decorative shortcut only: scrolls to the Add card.
+                    // Never adds/removes — wardrobe changes happen solely
+                    // through the explicit Add to wardrobe controls below.
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                scrollState.animateScrollTo((addCardTop - 120).coerceAtLeast(0))
+                            }
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Go to Add to wardrobe"
+                        }
+                    ) {
+                        if (format == WardrobeFormat.ATTAR) {
+                            Icon(
+                                Icons.Rounded.WaterDrop,
+                                contentDescription = "Go to Add to wardrobe",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            CanvasMark(Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                buildAnnotatedString {
+                    append(perfume.brand)
+                    perfume.year?.let { append(" · $it") }
+                    if (perfume.perfumers.isNotBlank()) {
+                        append(" · Perfumer: ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
+                            append(perfume.perfumers)
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile("Longevity", ratingText(perfume.longevityAvg), Modifier.weight(1f))
+                StatTile("Sillage", ratingText(perfume.sillageAvg), Modifier.weight(1f))
+                StatTile("Day / Night", dayPctText(perfume), Modifier.weight(1f))
+            }
+        }
+
+        // Suitability card: blended ring, weather + occasion status, bars,
+        // occasion chips, green insight callout (no spray/dab counts).
+        OpaqueCard(shape = RoundedCornerShape(28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScoreRingValue(
+                    value = blended ?: score?.total,
+                    size = 104.dp,
+                    strokeWidth = 7.dp
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    FwEyebrow("Today’s suitability")
+                    Spacer(Modifier.height(6.dp))
+                    if (weather == null) {
+                        Text(
+                            "Waiting for weather…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "${weather.temperatureC.roundToInt()}° ${weather.weatherLabel.lowercase()} · RealFeel ${weather.apparentTemperatureC.roundToInt()}° · ${weather.humidityPercent}% humidity",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 20.sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (occasionFit == null) {
+                                "Balanced across occasions"
+                            } else {
+                                val adj = (blended ?: 0) - (score?.total ?: 0)
+                                val sign = when {
+                                    adj > 0 -> "+$adj"
+                                    adj < 0 -> "−${-adj}"
+                                    else -> "±0"
+                                }
+                                val reason = occasionFit.reason.takeIf { it.isNotBlank() }
+                                if (reason != null) {
+                                    "${occasion.label} fit $sign pts · $reason"
+                                } else {
+                                    "${occasion.label} fit $sign pts"
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (score != null) {
+                Spacer(Modifier.height(20.dp))
+                BreakdownBar("Seasonal Votes", 40, score.seasonal, "When other wearers reach for this scent")
+                Spacer(Modifier.height(14.dp))
+                BreakdownBar("Heat & Scent Behavior", 35, score.accordPhysics, "How heat affects how strongly it projects")
+                Spacer(Modifier.height(14.dp))
+                BreakdownBar("Humidity & Wind", 25, score.projection, "How damp or windy air changes its reach")
+            }
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(16.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(Occasion.entries, key = { it.name }) { o ->
+                    FwChip(label = o.label, active = occasion == o, small = true) {
+                        viewModel.setOccasion(o)
+                    }
+                }
+            }
+            val insight = occasionFit?.tip?.takeIf { it.isNotBlank() }
+                ?: score?.notes?.getOrNull(score.notes.size - 2)
+            if (!insight.isNullOrBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.07f)
+                ) {
+                    Row(Modifier.padding(14.dp)) {
+                        Box(
+                            Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.tertiary)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            insight,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Add to wardrobe: segmented format, concentration chips, save button
+        OpaqueCard(
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.onGloballyPositioned { addCardTop = it.positionInParent().y.toInt() }
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            Text(
+                "Add to wardrobe",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "Format & concentration affect occasion fit.",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            FwSegmented(
+                options = listOf("Spray", "Attar / Oil"),
+                selectedIndex = if (format == WardrobeFormat.ATTAR) 1 else 0,
+                onSelect = { format = if (it == 1) WardrobeFormat.ATTAR else WardrobeFormat.SPRAY },
+                disabledIndices = if (perfume.isAttarProduct) emptySet() else setOf(1)
+            )
+            Spacer(Modifier.height(12.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                concentrationsFor(perfume, format).forEach { option ->
+                    FwChip(label = option, active = concentration == option, small = true) {
+                        concentration = option
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (savedHere) {
+                // Non-destructive confirm state: already saved with exactly
+                // these format/concentration settings, so tapping only
+                // confirms (soft haptic) — removal lives exclusively on the
+                // explicit trash icon in the saved row below.
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f),
+                        contentColor = MaterialTheme.colorScheme.tertiary
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
+                    )
+                ) {
+                    Text(
+                        "Saved in Wardrobe",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
+            } else {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        toggleSave()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = jetCtaButtonColors()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Save to Wardrobe",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                }
+            }
+            if (inWardrobe.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                inWardrobe.forEach { item ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "${if (item.wardrobeFormat == WardrobeFormat.ATTAR) "Attar / Oil" else "Spray"} · ${item.concentration}",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.removeFromWardrobe(item)
+                            }
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove from wardrobe"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main accords + note pyramid (single card, Figma layout)
+        OpaqueCard(shape = RoundedCornerShape(28.dp)) {
+            Text(
+                "Main accords",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+            Spacer(Modifier.height(14.dp))
+            if (accordTerms.isEmpty()) {
+                Text(
+                    "No accords listed for this fragrance.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    accordTerms.take(8).forEachIndexed { index, term ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                term.name.replaceFirstChar { it.uppercase() },
+                                Modifier.width(84.dp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth((term.score / 100f).coerceIn(0f, 1f))
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            MaterialTheme.colorScheme.primary.copy(
+                                                alpha = (1f - index * 0.08f).coerceAtLeast(0.45f)
+                                            )
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val noteRows = listOf(
+                "Top" to perfume.notesTop,
+                "Middle" to perfume.notesMiddle,
+                "Base" to perfume.notesBase
+            )
+            val hasPyramid = noteRows.any { it.second.isNotEmpty() } ||
+                (perfume.notesFlatRaw.isNotBlank() && perfume.notesTop.isEmpty())
+            if (hasPyramid) {
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    "Note pyramid",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+                Spacer(Modifier.height(4.dp))
+                val rows = if (perfume.notesTop.isEmpty() && perfume.notesFlatRaw.isNotBlank()) {
+                    noteRows + ("Flat" to perfume.notesFlat)
+                } else {
+                    noteRows
+                }
+                rows.forEachIndexed { rowIndex, (label, terms) ->
+                    if (rowIndex > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Row(Modifier.padding(vertical = 12.dp)) {
+                        Text(
+                            label.uppercase(),
+                            Modifier.width(56.dp).padding(top = 4.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        // Render-layer guard (defense in depth): never render a
+                        // blank pill — drop null/empty/blank (incl. NBSP) names.
+                        // Clean note names only: strip zero-width/NBSP chars and
+                        // trailing vote-count/decimal suffixes ("· 69", ".47"),
+                        // drop anything left empty — no blank pills, no numbers.
+                        val labels = terms.take(12).mapNotNull { term ->
+                            cleanNoteName(term.name).takeIf { it.isNotEmpty() }
+                        }
+                        if (labels.isEmpty()) {
+                            Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            FlowChips(labels)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (perfume.description.isNotBlank()) {
+            OpaqueCard(shape = RoundedCornerShape(28.dp)) {
+                SectionTitle("About")
+                Text(
+                    perfume.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+    }
+}
+
+internal fun ratingText(avg: Float): String =
+    if (avg > 0f) String.format(Locale.US, "%.1f / 5", avg) else "—"
+
+/**
+ * Clean note name for the pyramid: removes zero-width/NBSP chars and any
+ * trailing vote-count/decimal suffixes ("· 69", ".47", ":33"), leaving the
+ * bare note name ("" when nothing usable remains).
+ */
+internal fun cleanNoteName(raw: String): String {
+    var name = raw
+        .filterNot { it == ' ' || it == '​' || it == '‌' || it == '‍' || it == '﻿' }
+        .trim()
+    repeat(3) {
+        val stripped = name.replace(Regex("\\s*[·.:\\-]\\s*\\d+(\\.\\d+)?\\s*$"), "").trim()
+        if (stripped == name) return@repeat
+        name = stripped
+    }
+    return name.trim().trimEnd('·', '.', '-', ':').trim()
+}
+
+internal fun dayPctText(perfume: Perfume): String {
+    val total = perfume.day + perfume.night
+    if (total <= 0) return "—"
+    val dayPct = (perfume.day * 100f / total).roundToInt().coerceIn(0, 100)
+    val nightPct = (100 - dayPct).coerceIn(0, 100)
+    return "$dayPct% Day – $nightPct% Night"
 }
 
 private fun formatOptions() = listOf(WardrobeFormat.SPRAY, WardrobeFormat.ATTAR)
 
-private fun concentrationsFor(format: WardrobeFormat): List<String> =
+private fun concentrationsFor(perfume: Perfume, format: WardrobeFormat): List<String> =
+    // The catalogue carries no concentration column (verified against
+    // perfumes.db schema), so never offer guessed variants like EDT for a
+    // fragrance that may not have one — catalogue sprays are EDP, period.
+    // Attar options exist only for genuine attar/oil products (the format
+    // toggle is disabled otherwise).
     if (format == WardrobeFormat.ATTAR) listOf("Pure Oil", "Attar", "Musk Oil")
-    else listOf("EDP", "EDT", "Parfum", "Body Mist")
+    else listOf("EDP")
 
 @Composable
-private fun BreakdownBar(label: String, value: Int) {
+private fun BreakdownBar(label: String, weight: Int, value: Int, helper: String) {
+    val tone = toneFor(value)
+    val animated by animateFloatAsState(
+        targetValue = (value / 100f).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        label = "breakdown-bar"
+    )
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("$value", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            Row {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "($weight%)",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row {
+                Text(
+                    "$value",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+                Text(
+                    "/100",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
-        Spacer(Modifier.height(3.dp))
-        LinearProgressIndicator(
-            progress = { (value / 100f).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
-            color = MaterialTheme.colorScheme.onSurface,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            drawStopIndicator = {},
-            gapSize = 0.dp
-        )
-    }
-}
-
-@Composable
-private fun NotesBlock(title: String, terms: List<com.fragweather.app.data.WeightedTerm>) {
-    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    if (terms.isEmpty()) {
-        Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else {
-        FlowChips(terms.take(12).map { term ->
-            if (term.score > 0) "${term.name} · ${term.score}" else term.name
-        })
-    }
-}
-
-@Composable
-private fun SeasonBars(perfume: Perfume) {
-    val values = listOf(
-        "Winter" to perfume.winter,
-        "Spring" to perfume.spring,
-        "Summer" to perfume.summer,
-        "Autumn" to perfume.autumn
-    )
-    val max = (values.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
-    val currentSeason = ScoringEngine.seasonFor()
-    values.forEach { (label, votes) ->
-        val isCurrent = label == currentSeason.label
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label + if (isCurrent) " *" else "",
-                Modifier.width(84.dp),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-            )
-            LinearProgressIndicator(
-                progress = { votes.toFloat() / max },
-                modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(50)),
-                color = MaterialTheme.colorScheme.onSurface,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                drawStopIndicator = {},
-                gapSize = 0.dp
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "%,d".format(votes),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(animated.coerceIn(0f, 1f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(tone.ring)
             )
         }
-        Spacer(Modifier.height(8.dp))
-    }
-    if (perfume.people > 0) {
+        Spacer(Modifier.height(4.dp))
         Text(
-            "${"%,d".format(perfume.people)} people voted · ${"%,d".format(perfume.day)} day / ${"%,d".format(perfume.night)} night",
-            style = MaterialTheme.typography.bodySmall,
+            helper,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
+
+

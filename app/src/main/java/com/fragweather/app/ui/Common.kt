@@ -2,19 +2,23 @@ package com.fragweather.app.ui
 
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,8 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -66,20 +72,29 @@ import com.fragweather.app.data.Perfume
 import com.fragweather.app.scoring.ScoreBreakdown
 import kotlin.math.roundToInt
 
-/** Borderless tonal card — editorial rule: no outlines, separation by surface tone + whitespace. */
+/**
+ * Frosted-glass card (Figma `.glass-raised`): translucent surface
+ * white 88% in Light) over the mist canvas, 1dp hairline border,
+ * 22dp radius. Elevation stays 0: M3 tonal elevation at >0dp draws a
+ * visible inner seam on translucent containers; the hairline border
+ * carries the definition instead (Figma glass shadow is border-led).
+ */
 @Composable
 fun OpaqueCard(
     modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(22.dp),
     content: @Composable () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = scheme.surface.copy(alpha = 0.88f)
+        ),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        // NOTE: Column, not Box — card content emits multiple sibling composables
-        // (rows, spacers, buttons) which must stack vertically, not overlap.
         Column(Modifier.padding(20.dp)) { content() }
     }
 }
@@ -99,7 +114,7 @@ fun jetCtaButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
     contentColor = jetCtaContent()
 )
 
-/** Subtle glassmorphism — floating chrome ONLY (search bar, back button; nav bar is Scaffold chrome). 85% alpha. */
+/** Figma `.glass` surface (white 78%, 1dp hairline, 28dp) — floating chrome ONLY (search bar, back button). */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -109,10 +124,10 @@ fun GlassSurface(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(scheme.surface.copy(alpha = 0.85f))
-            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp)),
+            .background(scheme.surface.copy(alpha = 0.78f))
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(28.dp)),
         shape = RoundedCornerShape(28.dp),
-        color = scheme.surface.copy(alpha = 0.85f),
+        color = scheme.surface.copy(alpha = 0.78f),
         tonalElevation = 0.dp,
         shadowElevation = 8.dp
     ) {
@@ -132,6 +147,12 @@ fun IosSearchField(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    // Search field spec: distinct soft fill + crisp 1dp border standing out
+    // against the #F7F8FC canvas; placeholder/icons in muted slate #5A657D.
+    val fieldFill = if (dark) scheme.surfaceVariant else Color(0xFFEEF1F7)
+    val fieldBorder = if (dark) scheme.outlineVariant else Color(0xFFCBD5E1)
+    val softInk = if (dark) scheme.onSurfaceVariant else Color(0xFF5A657D)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -141,34 +162,34 @@ fun IosSearchField(
             Icon(
                 Icons.Rounded.Search,
                 contentDescription = searchDescription,
-                tint = scheme.onSurfaceVariant
+                tint = softInk
             )
         },
         trailingIcon = {
             when {
                 searching -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 value.isNotEmpty() -> IconButton(onClick = { onValueChange("") }) {
-                    Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = scheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = softInk)
                 }
                 else -> Unit
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = scheme.surfaceVariant,
-            unfocusedContainerColor = scheme.surfaceVariant,
-            disabledContainerColor = scheme.surfaceVariant,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
+            focusedContainerColor = fieldFill,
+            unfocusedContainerColor = fieldFill,
+            disabledContainerColor = fieldFill,
+            focusedIndicatorColor = fieldBorder,
+            unfocusedIndicatorColor = fieldBorder,
+            disabledIndicatorColor = fieldBorder,
             focusedTextColor = scheme.onSurface,
             unfocusedTextColor = scheme.onSurface,
-            focusedPlaceholderColor = scheme.onSurfaceVariant,
-            unfocusedPlaceholderColor = scheme.onSurfaceVariant,
+            focusedPlaceholderColor = softInk,
+            unfocusedPlaceholderColor = softInk,
             cursorColor = scheme.onSurface,
-            focusedLeadingIconColor = scheme.onSurfaceVariant,
-            unfocusedLeadingIconColor = scheme.onSurfaceVariant
+            focusedLeadingIconColor = softInk,
+            unfocusedLeadingIconColor = softInk
         )
     )
 }
@@ -198,47 +219,75 @@ fun NoteChip(text: String, modifier: Modifier = Modifier, highlighted: Boolean =
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = if (highlighted) scheme.secondaryContainer else scheme.surfaceVariant,
-        contentColor = if (highlighted) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+        color = if (highlighted) scheme.secondaryContainer else scheme.surface,
+        contentColor = if (highlighted) scheme.onSecondaryContainer else scheme.onSurface,
+        border = BorderStroke(1.dp, scheme.outlineVariant)
     ) {
         Text(
             text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun FlowChips(terms: List<String>, highlighted: Boolean = false) {
-    // Simple wrapping via FlowRow-like manual chunking would need experimental layout;
-    // use a Column of chunked rows (chips are short).
+    // True wrapping (Figma flex-wrap): chips flow within the available
+    // width instead of a fixed 3-per-row chunk that can push a chip's
+    // text off-screen (the perceived "blank pill" on Liquid Brun's Top).
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        terms.chunked(3).forEach { rowTerms ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowTerms.forEach { NoteChip(it, highlighted = highlighted) }
-            }
-        }
-        if (terms.isEmpty()) {
-            Text("None listed", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
+    if (terms.isEmpty()) {
+        Text("None listed", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        return
+    }
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        terms.forEach { NoteChip(it, highlighted = highlighted) }
     }
 }
 
-/** Animated daily-suitability ring. Gold arc is one of only three permitted accent uses. */
+/** Figma score tone: fg/bg/ring by value band (>=80 sage, >=65 steel, else slate). */
+data class Tone(val fg: Color, val bg: Color, val ring: Color)
+
 @Composable
-fun ScoreRing(
-    score: ScoreBreakdown?,
-    size: Dp = 132.dp,
+fun toneFor(value: Int): Tone {
+    val dark = isSystemInDarkTheme()
+    return when {
+        value >= 80 -> Tone(
+            fg = if (dark) Color(0xFF7FB8A8) else Color(0xFF2E7D6B),
+            bg = Color(0xFF2E7D6B).copy(alpha = 0.10f),
+            ring = if (dark) Color(0xFF7FB8A8) else Color(0xFF2E7D6B)
+        )
+        value >= 65 -> Tone(
+            fg = if (dark) Color(0xFF9EB4E8) else Color(0xFF3B5284),
+            bg = Color(0xFF3B5284).copy(alpha = 0.09f),
+            ring = if (dark) Color(0xFF9EB4E8) else Color(0xFF3B5284)
+        )
+        else -> Tone(
+            fg = if (dark) Color(0xFFAEB8CE) else Color(0xFF5A657D),
+            bg = Color(0xFF5A657D).copy(alpha = 0.10f),
+            ring = if (dark) Color(0xFFA7B0C4) else Color(0xFF7C869E)
+        )
+    }
+}
+
+/** Value-based suitability ring (Figma `Ring`): tone-colored arc, value% center. */
+@Composable
+fun ScoreRingValue(
+    value: Int?,
+    size: Dp = 104.dp,
     modifier: Modifier = Modifier,
     strokeWidth: Dp? = null,
-    showLabel: Boolean = true
+    showLabel: Boolean = false
 ) {
-    val target = (score?.total ?: 0) / 100f
-    // Apple spring (0.82 / 380); reduced-motion guard drops overshoot (critically damped).
+    val target = ((value ?: 0).coerceIn(0, 100)) / 100f
+    // Apple spring (0.82 / 380); reduced-motion guard drops overshoot.
     val context = LocalContext.current
     val reducedMotion = remember {
         runCatching {
@@ -254,17 +303,16 @@ fun ScoreRing(
         },
         label = "score-ring"
     )
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    // Locked palette: the suitability arc is always Ember (primary role).
-    val progressColor = MaterialTheme.colorScheme.primary
+    val tone = toneFor(value ?: 0)
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     Box(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Daily suitability ${score?.total ?: 0} percent" },
+            .semantics { contentDescription = "Suitability ${value ?: 0} percent" },
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(size)) {
-            val stroke = strokeWidth?.toPx() ?: if (size > 100.dp) 12.dp.toPx() else 8.dp.toPx()
+            val stroke = strokeWidth?.toPx() ?: if (size > 100.dp) 7.dp.toPx() else 4.dp.toPx()
             drawArc(
                 color = track,
                 startAngle = -90f,
@@ -275,7 +323,7 @@ fun ScoreRing(
                 size = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
             )
             drawArc(
-                color = progressColor,
+                color = tone.ring,
                 startAngle = -90f,
                 sweepAngle = 360f * animated.coerceIn(0f, 1f),
                 useCenter = false,
@@ -285,21 +333,38 @@ fun ScoreRing(
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val numberSize = when {
-                size > 110.dp -> 40.sp
-                size > 84.dp -> 24.sp
-                else -> if (showLabel) 16.sp else 20.sp
+            val numSize = when {
+                size >= 96.dp -> 30.sp
+                size >= 72.dp -> 20.sp
+                else -> 13.sp
             }
-            Text(
-                "${score?.total ?: "—"}",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = if (size > 110.dp) FontWeight.Light else FontWeight.SemiBold,
-                    fontSize = numberSize,
-                    lineHeight = numberSize * 1.1f,
-                    letterSpacing = if (size > 110.dp) (-1).sp else 0.sp,
-                    fontFeatureSettings = "tnum"
+            val pctSize = when {
+                size >= 96.dp -> 15.sp
+                size >= 72.dp -> 11.sp
+                else -> 9.sp
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "${value ?: "—"}",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = numSize,
+                        lineHeight = numSize,
+                        letterSpacing = (-0.5).sp,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
-            )
+                if (value != null) {
+                    Text(
+                        "%",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = pctSize,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             if (showLabel) {
                 Text(
                     "suitability",
@@ -313,16 +378,34 @@ fun ScoreRing(
     }
 }
 
+/** Breakdown-based ring (back-compat): delegates to [ScoreRingValue]. */
+@Composable
+fun ScoreRing(
+    score: ScoreBreakdown?,
+    size: Dp = 132.dp,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp? = null,
+    showLabel: Boolean = true
+) {
+    ScoreRingValue(
+        value = score?.total,
+        size = size,
+        modifier = modifier,
+        strokeWidth = strokeWidth,
+        showLabel = showLabel
+    )
+}
+
+/** Figma `ScorePill`: tone-tinted "% today" badge. */
 @Composable
 fun ScoreChip(scorePercent: Int?, modifier: Modifier = Modifier) {
     if (scorePercent == null) return
-    val scheme = MaterialTheme.colorScheme
-    // Slate pill chip: primary container contrasts on the ice-blue tonal row.
+    val tone = toneFor(scorePercent)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = scheme.primary,
-        contentColor = scheme.onPrimary
+        color = tone.bg,
+        contentColor = tone.fg
     ) {
         Text(
             "$scorePercent% today",
@@ -331,6 +414,142 @@ fun ScoreChip(scorePercent: Int?, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.SemiBold
         )
     }
+}
+
+/** Figma `Chip`: steel-filled when active, translucent white with hairline when not. */
+@Composable
+fun FwChip(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    small: Boolean = false,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        modifier = modifier
+            .height(if (small) 28.dp else 32.dp)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        shape = RoundedCornerShape(50),
+        color = if (active) scheme.primary else scheme.surface.copy(alpha = 0.7f),
+        contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, if (active) scheme.primary else scheme.outlineVariant),
+        shadowElevation = if (active) 4.dp else 0.dp
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = if (small) 12.sp else 13.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Figma `Segmented`: pill track (ink 5%) with sliding white thumb. */
+@Composable
+fun FwSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    disabledIndices: Set<Int> = emptySet()
+) {
+    val scheme = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val thumbWidth = (maxWidth - 8.dp) / options.size
+        val offset by animateDpAsState(
+            thumbWidth * selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0)),
+            spring(dampingRatio = 0.82f, stiffness = 380f),
+            label = "segmented-thumb"
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(scheme.onSurface.copy(alpha = 0.05f))
+                .padding(4.dp)
+        ) {
+            Box(
+                Modifier
+                    .offset(x = offset)
+                    .width(thumbWidth)
+                    .height(36.dp)
+                    .shadow(2.dp, RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(50))
+                    .background(scheme.surface)
+            )
+            Row(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { index, label ->
+                    Box(
+                        Modifier.weight(1f).height(36.dp).clickable(enabled = index !in disabledIndices) { onSelect(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = when {
+                                index in disabledIndices -> scheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                index == selectedIndex -> scheme.onSurface
+                                else -> scheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Figma `TypeBadge`: tiny uppercase concentration tag. */
+@Composable
+fun TypeBadge(text: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.height(20.dp),
+        shape = RoundedCornerShape(6.dp),
+        color = scheme.onSurface.copy(alpha = 0.03f),
+        border = BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        ) {
+            Text(
+                text.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Figma `Eyebrow`: tracked uppercase micro-label. */
+@Composable
+fun FwEyebrow(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        maxLines = 1
+    )
 }
 
 @Composable
@@ -342,13 +561,16 @@ fun PerfumeRowCard(
     onAddToWardrobe: (() -> Unit)? = null,
     inWardrobe: Boolean = false
 ) {
-    // Tonal card row: 20.dp ice-blue/periwinkle container on the mist canvas.
+    // Tonal card row: 22.dp radius + hairline border (Figma card token) on the mist canvas.
     val haptic = LocalHapticFeedback.current
+    // Parse accords once per row (Perfume.accords re-parses on every access).
+    val accordTerms = remember(perfume.id, perfume.accordsRaw) { perfume.accords }
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -360,8 +582,11 @@ fun PerfumeRowCard(
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         perfume.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.3).sp
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -383,7 +608,7 @@ fun PerfumeRowCard(
                 Icon(
                     Icons.Rounded.Star,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = Color(0xFFC2953E),
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
@@ -396,20 +621,11 @@ fun PerfumeRowCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                perfume.mainAccord?.let { accord ->
-                    Text(
-                        "· $accord",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            if (perfume.accords.isNotEmpty()) {
+            if (accordTerms.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    perfume.accords.take(3).forEach { term ->
+                    accordTerms.take(3).forEach { term ->
                         NoteChip(term.name)
                     }
                 }

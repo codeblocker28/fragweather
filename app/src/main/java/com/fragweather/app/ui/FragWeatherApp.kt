@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,18 +63,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.location.LocationProvider
 import kotlin.math.roundToInt
 
-private enum class Tab { HOME, SEARCH, ALL }
+private enum class Tab { HOME, SEARCH, WARDROBE }
 
 @Composable
 fun FragWeatherApp(viewModel: FragWeatherViewModel) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(Tab.HOME) }
     var detailPerfume by remember { mutableStateOf<Perfume?>(null) }
+    var detailOriginTab by remember { mutableStateOf(Tab.HOME) }
     var hasPermission by remember { mutableStateOf(LocationProvider.hasPermission(context)) }
 
     val catalogueReady by viewModel.catalogueReady.collectAsStateWithLifecycle()
@@ -143,56 +146,59 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
             if (detailPerfume == null) {
                 val haptic = LocalHapticFeedback.current
                 Column {
-                    FloatingWeatherPill(
-                        weather = weather,
-                        weatherLoading = weatherLoading,
-                        onRefresh = {
-                            viewModel.onManualRefresh(hasPermission) {
-                                requestLocationPermission(manual = true)
+                    if (tab == Tab.HOME) {
+                        FloatingWeatherPill(
+                            weather = weather,
+                            weatherLoading = weatherLoading,
+                            onRefresh = {
+                                viewModel.onManualRefresh(hasPermission) {
+                                    requestLocationPermission(manual = true)
+                                }
+                            }
+                        )
+                    }
+                    // Figma tab bar: translucent canvas, hairline top border,
+                    // active icon in a rounded steel-tint pill highlight.
+                    Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.82f)) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp)
+                                    .padding(top = 8.dp)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 6.dp)
+                            ) {
+                                FigmaTabItem(
+                                    label = "Home",
+                                    icon = Icons.Rounded.Home,
+                                    selected = tab == Tab.HOME,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        tab = Tab.HOME
+                                    }
+                                )
+                                FigmaTabItem(
+                                    label = "Search",
+                                    icon = Icons.Rounded.Search,
+                                    selected = tab == Tab.SEARCH,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        tab = Tab.SEARCH
+                                    }
+                                )
+                                FigmaTabItem(
+                                    label = "Wardrobe",
+                                    icon = Icons.AutoMirrored.Rounded.List,
+                                    selected = tab == Tab.WARDROBE,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        tab = Tab.WARDROBE
+                                    }
+                                )
                             }
                         }
-                    )
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp
-                    ) {
-                        val navColors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tab.HOME,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.HOME
-                            },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                            label = { Text("Home") },
-                            colors = navColors
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tab.SEARCH,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.SEARCH
-                            },
-                            icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                            label = { Text("Search") },
-                            colors = navColors
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tab.ALL,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.ALL
-                            },
-                            icon = { Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "All Fragrances") },
-                            label = { Text("All") },
-                            colors = navColors
-                        )
                     }
                 }
             }
@@ -217,6 +223,11 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
             if (detail != null) {
                 DetailScreen(
                     perfume = detail,
+                    backLabel = when (detailOriginTab) {
+                        Tab.HOME -> "Home"
+                        Tab.SEARCH -> "Search"
+                        Tab.WARDROBE -> "Wardrobe"
+                    },
                     weather = weather,
                     viewModel = viewModel,
                     onBack = { detailPerfume = null },
@@ -240,12 +251,16 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                         if (hasPermission) viewModel.refreshWeather()
                         else viewModel.startWithPermission(false)
                     },
-                    onPerfumeClick = { detailPerfume = it },
+                    onPerfumeClick = { detailOriginTab = tab; detailPerfume = it },
                     onGoToSearch = { tab = Tab.SEARCH },
+                    onGoToWardrobe = { tab = Tab.WARDROBE },
                     onWardrobeItemClick = { item ->
                         if (item.perfumeId > 0) {
                             viewModel.findPerfume(item.perfumeId) { found ->
-                                if (found != null) detailPerfume = found
+                                if (found != null) {
+                                    detailOriginTab = tab
+                                    detailPerfume = found
+                                }
                             }
                         }
                     },
@@ -258,21 +273,65 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                     catalogueReady = catalogueReady,
                     catalogueCount = catalogueCount,
                     weather = weather,
-                    onPerfumeClick = { detailPerfume = it },
+                    onPerfumeClick = { detailOriginTab = tab; detailPerfume = it },
                     modifier = contentModifier
                 )
             } else {
-                AllFragrancesScreen(
+                WardrobeScreen(
                     viewModel = viewModel,
-                    catalogueReady = catalogueReady,
-                    catalogueCount = catalogueCount,
                     weather = weather,
-                    onPerfumeClick = { detailPerfume = it },
+                    onWardrobeItemClick = { item ->
+                        if (item.perfumeId > 0) {
+                            viewModel.findPerfume(item.perfumeId) { found ->
+                                if (found != null) {
+                                    detailOriginTab = tab
+                                    detailPerfume = found
+                                }
+                            }
+                        }
+                    },
                     modifier = contentModifier
                 )
             }
         }
 
+    }
+}
+
+/** Figma tab-bar item: icon in a rounded highlight pill when selected. */
+@Composable
+private fun RowScope.FigmaTabItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (selected) scheme.primary else scheme.onSurfaceVariant
+    Column(
+        Modifier
+            .weight(1f)
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .width(56.dp)
+                .height(32.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (selected) scheme.primary.copy(alpha = 0.11f) else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+            color = tint,
+            maxLines = 1
+        )
     }
 }
 
@@ -290,12 +349,11 @@ private fun FloatingWeatherPill(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
-    val container = if (dark) Color(0xFF22293B) else scheme.primaryContainer
     Surface(
         shape = RoundedCornerShape(50),
-        color = container.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.55f)),
-        shadowElevation = 8.dp,
+        color = scheme.surface.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        shadowElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -304,28 +362,24 @@ private fun FloatingWeatherPill(
             Modifier.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = scheme.primary,
-                contentColor = scheme.onPrimary,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        weatherIcon(weather),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
+            Icon(
+                weatherIcon(weather),
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
                 "${weather?.temperatureC?.roundToInt() ?: "—"}°",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.7).sp,
+                    fontFeatureSettings = "tnum"
+                ),
                 maxLines = 1
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     weather?.weatherLabel ?: "Reading sky…",
@@ -350,20 +404,22 @@ private fun FloatingWeatherPill(
                 shape = RoundedCornerShape(50),
                 color = scheme.surface,
                 contentColor = scheme.onSurface,
+                border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.size(40.dp)
             ) {
                 IconButton(onClick = onRefresh) {
                     if (weatherLoading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = scheme.onSurface
+                            color = scheme.primary
                         )
                     } else {
                         Icon(
                             Icons.Rounded.Refresh,
                             contentDescription = "Refresh weather",
-                            modifier = Modifier.size(20.dp)
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

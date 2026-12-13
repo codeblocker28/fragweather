@@ -71,13 +71,13 @@ class SearchHybridTest {
         assertEquals(1, PerfumeRepository.relevanceTier(elixir, listOf("sauvage")))
 
         val sauvage = perfume("Sauvage", "Dior", votes = 100)
-        assertEquals(2, PerfumeRepository.relevanceTier(sauvage, listOf("dior", "sauvage")))
+        assertEquals(3, PerfumeRepository.relevanceTier(sauvage, listOf("dior", "sauvage")))
 
-        // "illion" mid-word substring of "Million": every token present in
-        // name+brand (tier 2) — the LIKE fallback is what surfaces it at all,
-        // since the FTS prefix tier can never match mid-word.
+        // "illion" mid-word substring of "Million": substring-of-name tier (3) —
+        // the LIKE fallback is what surfaces it at all, since the FTS prefix
+        // tier can never match mid-word.
         val million = perfume("1 Million", "Paco Rabanne", votes = 500)
-        assertEquals(2, PerfumeRepository.relevanceTier(million, listOf("illion")))
+        assertEquals(3, PerfumeRepository.relevanceTier(million, listOf("illion")))
 
         // Only one of two tokens present in name/brand -> tier 3.
         assertEquals(3, PerfumeRepository.relevanceTier(sauvage, listOf("sauvage", "xyz")))
@@ -98,5 +98,42 @@ class SearchHybridTest {
                     .thenByDescending { it.voteCount }
             )
         assertEquals("Sauvage", ranked.first().name)
+    }
+
+    @Test
+    fun `short queries always run the like fallback`() {
+        // "ice" (3 chars): FTS prefix tier alone is vote-capped and can
+        // truncate Hawas Ice before ranking — LIKE must always run.
+        assertTrue(PerfumeRepository.shouldRunLike(listOf("ice"), 40))
+        assertTrue(PerfumeRepository.shouldRunLike(listOf("ice"), 500))
+        assertTrue(PerfumeRepository.shouldRunLike(listOf("ab"), 100))
+        assertFalse(PerfumeRepository.shouldRunLike(listOf("sauvage"), 40))
+        assertTrue(PerfumeRepository.shouldRunLike(listOf("sauvage"), 2))
+        assertFalse(PerfumeRepository.shouldRunLike(listOf("a", "b"), 100))
+    }
+
+    @Test
+    fun `searching ice returns Hawas Ice in the top results`() {
+        val tokens = listOf("ice")
+        val pool = listOf(
+            perfume("Arctic", "Nord", votes = 99999, accords = "ice:100"),
+            perfume("Iceberg Noir", "Test", votes = 99999),
+            perfume("Hawas Ice", "Rasasi", votes = 100),
+            perfume("Ice", "Test", votes = 5),
+            perfume("Venice Blue", "Test", votes = 50000)
+        )
+        // Word-boundary tier: "ice" is a whole word of "Hawas Ice" only.
+        assertEquals(2, PerfumeRepository.relevanceTier(pool[2], tokens))
+        assertEquals(0, PerfumeRepository.relevanceTier(pool[3], tokens))
+        assertEquals(1, PerfumeRepository.relevanceTier(pool[1], tokens))
+        assertEquals(4, PerfumeRepository.relevanceTier(pool[0], tokens))
+
+        val ranked = pool.sortedWith(
+            compareBy<Perfume> { PerfumeRepository.relevanceGroup(PerfumeRepository.relevanceTier(it, tokens)) }
+                .thenByDescending { it.voteCount }
+        )
+        val hawasIndex = ranked.indexOfFirst { it.name == "Hawas Ice" }
+        assertTrue("Hawas Ice rank=$hawasIndex", hawasIndex in 0..2)
+        assertTrue(hawasIndex < ranked.indexOfFirst { it.name == "Arctic" })
     }
 }

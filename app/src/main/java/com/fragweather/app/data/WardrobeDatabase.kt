@@ -9,6 +9,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +64,21 @@ interface WardrobeDao {
 
     @Query("SELECT COUNT(*) FROM wardrobe_items")
     fun observeCount(): Flow<Int>
+
+    @Query("SELECT * FROM wardrobe_items WHERE perfumeId = :perfumeId ORDER BY addedAt DESC LIMIT 1")
+    suspend fun getByPerfumeId(perfumeId: Long): WardrobeItem?
+
+    @Query("SELECT * FROM wardrobe_items WHERE perfumeId = 0 AND lower(name) = lower(:name) AND lower(brand) = lower(:brand) ORDER BY addedAt DESC LIMIT 1")
+    suspend fun getCustomByNameBrand(name: String, brand: String): WardrobeItem?
+
+    @Query("DELETE FROM wardrobe_items WHERE perfumeId = :perfumeId AND id != :keepId")
+    suspend fun deleteByPerfumeIdExcept(perfumeId: Long, keepId: Long)
+
+    @Query("DELETE FROM wardrobe_items WHERE perfumeId = 0 AND lower(name) = lower(:name) AND lower(brand) = lower(:brand) AND id != :keepId")
+    suspend fun deleteCustomExceptByNameBrand(name: String, brand: String, keepId: Long)
+
+    @Update
+    suspend fun update(item: WardrobeItem)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: WardrobeItem): Long

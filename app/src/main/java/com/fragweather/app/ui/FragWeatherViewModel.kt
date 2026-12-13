@@ -86,6 +86,18 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     private val _locationFallback = MutableStateFlow(false)
     val locationFallback: StateFlow<Boolean> = _locationFallback.asStateFlow()
 
+    /** Display city for the Home location pill / ranked-for labels. */
+    private val _cityName = MutableStateFlow("Dhaka")
+    val cityName: StateFlow<String> = _cityName.asStateFlow()
+
+    /** Manual preset-city pick from the Home location pill dropdown. */
+    fun selectCity(name: String, latitude: Double, longitude: Double) {
+        lastCoords = Coordinates(latitude, longitude, isFallback = false)
+        _cityName.value = name
+        _locationFallback.value = false
+        viewModelScope.launch { loadWeather(forceRefresh = true) }
+    }
+
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
@@ -173,6 +185,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             }
             lastCoords = coords
             _locationFallback.value = coords.isFallback
+            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
             loadWeather(forceRefresh = false)
         }
     }
@@ -182,6 +195,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             val coords = LocationProvider.currentCoordinates(getApplication())
             lastCoords = coords
             _locationFallback.value = coords.isFallback
+            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
             loadWeather(forceRefresh = true)
         }
     }
@@ -216,6 +230,7 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
                 val coords = LocationProvider.currentCoordinates(app)
                 lastCoords = coords
                 _locationFallback.value = coords.isFallback
+            _cityName.value = if (coords.isFallback) "Dhaka" else "Your location"
                 val w = withContext(Dispatchers.IO) {
                     weatherRepo.getWeather(coords.latitude, coords.longitude, forceRefresh = true)
                 }
@@ -341,16 +356,26 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addToWardrobe(perfume: Perfume, format: String, concentration: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            database.wardrobeDao().insert(
-                WardrobeItem(
-                    perfumeId = perfume.id,
-                    name = perfume.name,
-                    brand = perfume.brand,
-                    format = format,
-                    concentration = concentration
+            val dao = database.wardrobeDao()
+            // One bottle per fragrance: re-saving updates the existing entry
+            // (and sweeps any legacy duplicates) instead of inserting a copy.
+            val existing = dao.getByPerfumeId(perfume.id)
+            if (existing != null) {
+                dao.update(existing.copy(format = format, concentration = concentration))
+                dao.deleteByPerfumeIdExcept(perfume.id, existing.id)
+                _message.value = "${perfume.name} wardrobe entry updated"
+            } else {
+                dao.insert(
+                    WardrobeItem(
+                        perfumeId = perfume.id,
+                        name = perfume.name,
+                        brand = perfume.brand,
+                        format = format,
+                        concentration = concentration
+                    )
                 )
-            )
-            _message.value = "${perfume.name} added to your wardrobe"
+                _message.value = "${perfume.name} added to your wardrobe"
+            }
         }
     }
 
@@ -364,18 +389,36 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            database.wardrobeDao().insert(
-                WardrobeItem(
-                    perfumeId = 0,
-                    name = cleanName,
-                    brand = brand.trim(),
-                    format = format.name,
-                    concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
-                    customAccords = ScoringEngine.encodeCustomAccords(accords),
-                    primarySeason = primarySeason
+            val dao = database.wardrobeDao()
+            val cleanBrand = brand.trim()
+            // One bottle per custom scent: same name+brand updates in place.
+            val existing = dao.getCustomByNameBrand(cleanName, cleanBrand)
+            if (existing != null) {
+                dao.update(
+                    existing.copy(
+                        brand = cleanBrand,
+                        format = format.name,
+                        concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
+                        customAccords = ScoringEngine.encodeCustomAccords(accords),
+                        primarySeason = primarySeason
+                    )
                 )
-            )
-            _message.value = "Added custom ${format.label.lowercase()} “$cleanName” to your wardrobe"
+                dao.deleteCustomExceptByNameBrand(cleanName, cleanBrand, existing.id)
+                _message.value = "Updated custom ${format.label.lowercase()} “$cleanName” in your wardrobe"
+            } else {
+                dao.insert(
+                    WardrobeItem(
+                        perfumeId = 0,
+                        name = cleanName,
+                        brand = cleanBrand,
+                        format = format.name,
+                        concentration = if (format == com.fragweather.app.data.WardrobeFormat.ATTAR) "Pure Oil" else "EDP",
+                        customAccords = ScoringEngine.encodeCustomAccords(accords),
+                        primarySeason = primarySeason
+                    )
+                )
+                _message.value = "Added custom ${format.label.lowercase()} “$cleanName” to your wardrobe"
+            }
         }
     }
 
