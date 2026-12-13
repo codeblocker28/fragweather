@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -160,10 +161,11 @@ fun HomeScreen(
                 .padding(top = 8.dp)
         ) {
             UtilityBar(
-                cityName = cityName,
-                onLocationTap = onUseMyLocation,
-                onAdd = { showCustomSheet = true }
-            )
+                            cityName = cityName,
+                            onLocationTap = onUseMyLocation,
+                            onAdd = { showCustomSheet = true },
+                            onInfo = { showAboutSheet = true }
+                        )
             Spacer(Modifier.height(24.dp))
             FwEyebrow(
                 "${today.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US))} · $cityName · ${weather?.temperatureC?.roundToInt()?.let { "$it°" } ?: "—"}"
@@ -374,10 +376,11 @@ fun HomeScreen(
 /** Utility bar: live-location pill (tap re-detects GPS / requests
  *  permission — never a preset dropdown) + glass add button (right). */
 @Composable
-private fun UtilityBar(
+internal fun UtilityBar(
     cityName: String,
     onLocationTap: () -> Unit,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onInfo: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -419,24 +422,41 @@ private fun UtilityBar(
             }
         }
         Spacer(Modifier.weight(1f))
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = scheme.surface.copy(alpha = 0.78f),
-            border = BorderStroke(1.dp, scheme.outlineVariant),
-            shadowElevation = 2.dp,
-            modifier = Modifier.size(40.dp)
-        ) {
-            IconButton(onClick = onAdd) {
-                Icon(
-                    Icons.Rounded.Add,
-                    contentDescription = "Add custom scent",
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(20.dp)
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE6EAF2)),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    IconButton(onClick = onInfo) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = "About FragWeather",
+                            tint = Color(0xFF1F2937),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = scheme.surface.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    IconButton(onClick = onAdd) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add custom scent",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
-    }
-}
 
 /** Figma labeled filter row: fixed 62dp uppercase label + scrolling chips. */
 @Composable
@@ -1137,10 +1157,6 @@ private fun SheetField(
     }
 }
 
-private const val GITHUB_URL = "https://github.com/codeblocker28"
-private const val EMAIL_ADDRESS = "codeblocker28@gmail.com"
-private const val MAILTO_URL = "mailto:codeblocker28@gmail.com"
-
 /** Crisp inline Git diamond mark drawn with Canvas (no drawable asset needed). */
 @Composable
 private fun GitMark(modifier: Modifier = Modifier) {
@@ -1177,129 +1193,140 @@ private fun GitMark(modifier: Modifier = Modifier) {
 /** Opaque Fog/Jet/Ember About sheet (100% opaque content surface, not glass). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AboutSheet(onDismiss: () -> Unit) {
+internal fun AboutSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scheme = MaterialTheme.colorScheme
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "1.0.0"
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = scheme.surface
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 12.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text("About FragWeather", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Weather-aware fragrance ranking for your sprays and attars — scored daily against RealFeel, humidity and wind.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Text(
-                "made by SOMEONE YOU MAY KNOW",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface
-            )
-            HorizontalDivider(thickness = 0.5.dp, color = scheme.onSurface.copy(alpha = 0.08f))
+        AboutSheetContent(versionName = versionName, onDismiss = onDismiss)
+    }
+}
 
-            // GitHub row — Canvas Git mark; ACTION_VIEW in runCatching so a
-            // missing browser can never crash the app.
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                color = scheme.surfaceVariant
-            ) {
-                Row(
-                    Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GitMark()
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("GitHub", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("@codeblocker28", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+@Composable
+internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 24.dp)
+            .padding(top = 12.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("About FragWeather", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Weather-aware fragrance ranking for your sprays and attars — scored daily against RealFeel, humidity and wind.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant
+        )
+        Text(
+            "made by ${AboutInfo.CREATOR}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = scheme.onSurface.copy(alpha = 0.08f))
+
+        // GitHub row — Canvas Git mark; ACTION_VIEW in runCatching so a
+        // missing browser can never crash the app.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AboutInfo.GITHUB_URL)))
                     }
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = scheme.surfaceVariant
+        ) {
+            Row(
+                Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GitMark()
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("GitHub", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(AboutInfo.GITHUB_HANDLE, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open GitHub profile",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Email row — ACTION_SENDTO mailto; clipboard copy fallback when
+        // no email client is installed.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    val launched = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(AboutInfo.MAILTO_URL)))
+                    }.isSuccess
+                    if (!launched) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("FragWeather email", AboutInfo.EMAIL))
+                        Toast.makeText(context, "Email copied to clipboard", Toast.LENGTH_SHORT).show()
+                    }
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = scheme.surfaceVariant
+        ) {
+            Row(
+                Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Open GitHub profile",
-                        tint = scheme.onSurfaceVariant,
+                        Icons.Rounded.Email,
+                        contentDescription = null,
+                        tint = scheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-
-            // Email row — ACTION_SENDTO mailto; clipboard copy fallback when
-            // no email client is installed.
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val launched = runCatching {
-                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(MAILTO_URL)))
-                        }.isSuccess
-                        if (!launched) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("FragWeather email", EMAIL_ADDRESS))
-                            Toast.makeText(context, "Email copied to clipboard", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                color = scheme.surfaceVariant
-            ) {
-                Row(
-                    Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(scheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Email,
-                            contentDescription = null,
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Email", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(EMAIL_ADDRESS, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Email", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(AboutInfo.EMAIL, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
+        }
 
-            Text(
-                "FragWeather 1.0 · 140,228 fragrances · Open-Meteo weather",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+        Text(
+            AboutInfo.footer(versionName),
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant
+        )
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = scheme.onSurface
             )
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = scheme.onSurface
-                )
-            ) {
-                Text("Close")
-            }
+        ) {
+            Text("Close")
         }
     }
 }
