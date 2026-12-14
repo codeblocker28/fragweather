@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fragweather.app.data.Perfume
+import com.fragweather.app.scoring.LayeringScent
 import com.fragweather.app.location.LocationProvider
 import kotlin.math.roundToInt
 
@@ -77,6 +78,9 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var detailPerfume by remember { mutableStateOf<Perfume?>(null) }
     var detailOriginTab by remember { mutableStateOf(Tab.HOME) }
+    var showLayerLab by remember { mutableStateOf(false) }
+    var layerBase by remember { mutableStateOf<LayeringScent?>(null) }
+    var layerTop by remember { mutableStateOf<LayeringScent?>(null) }
     var hasPermission by remember { mutableStateOf(LocationProvider.hasPermission(context)) }
 
     val catalogueReady by viewModel.catalogueReady.collectAsStateWithLifecycle()
@@ -126,8 +130,8 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
         viewModel.startWithPermission(hasPermission)
     }
 
-    BackHandler(enabled = detailPerfume != null) {
-        detailPerfume = null
+    BackHandler(enabled = detailPerfume != null || showLayerLab) {
+        if (showLayerLab) showLayerLab = false else detailPerfume = null
     }
 
     fun requestLocationPermission(manual: Boolean = false) {
@@ -143,7 +147,7 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (detailPerfume == null) {
+            if (detailPerfume == null && !showLayerLab) {
                 val haptic = LocalHapticFeedback.current
                 Column {
                     if (tab == Tab.HOME) {
@@ -220,7 +224,16 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
         ) {
             val contentModifier = Modifier.weight(1f)
             val detail = detailPerfume
-            if (detail != null) {
+            if (showLayerLab) {
+                LayeringLabScreen(
+                    viewModel = viewModel,
+                    weather = weather,
+                    initialBase = layerBase,
+                    initialTop = layerTop,
+                    onBack = { showLayerLab = false },
+                    modifier = contentModifier
+                )
+            } else if (detail != null) {
                 DetailScreen(
                     perfume = detail,
                     backLabel = when (detailOriginTab) {
@@ -232,6 +245,11 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                     viewModel = viewModel,
                     onBack = { detailPerfume = null },
                     onSwitchPerfume = { detailPerfume = it },
+                    onLayerWith = { picked ->
+                        layerBase = LayeringScent.fromPerfume(picked)
+                        layerTop = null
+                        showLayerLab = true
+                    },
                     modifier = contentModifier
                 )
             } else if (tab == Tab.HOME) {
@@ -290,6 +308,11 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                                 }
                             }
                         }
+                    },
+                    onOpenLayerLab = {
+                        layerBase = null
+                        layerTop = null
+                        showLayerLab = true
                     },
                     modifier = contentModifier
                 )

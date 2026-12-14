@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,7 @@ fun WardrobeScreen(
     viewModel: FragWeatherViewModel,
     weather: Weather?,
     onWardrobeItemClick: (WardrobeItem) -> Unit,
+    onOpenLayerLab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ranked by viewModel.rankedWardrobe.collectAsStateWithLifecycle()
@@ -96,6 +98,50 @@ fun WardrobeScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = scheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, scheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenLayerLab() }
+        ) {
+            Row(
+                Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.Layers,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Layering Lab",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Blend two bottles — 100% offline",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
 

@@ -8,10 +8,10 @@ conditions, so the bottle you reach for actually fits the day.
 ## Download
 
 **[⬇ FragWeather v1.0.0](https://github.com/codeblocker28/fragweather/releases/latest)**
-— `FragWeather-v1.0.0.apk` (33,364,522 bytes), signed release build
+— `FragWeather-v1.0.0.apk` (33,380,906 bytes), signed release build
 (apksigner-verified, v2/v3).
 
-SHA-256: `866db9c4a351dd0d367add80c558839f934f0062e84ce196da43ea81280faaa1`
+SHA-256: `66a4a00592819a7bf790ede4ece54da70b4d7c478a0b10c042e346ed8c70b1cc`
 
 > **Upgrading from a debug build?** Debug and release APKs are signed with
 > different keys, so Android treats them as different apps and will refuse
@@ -42,6 +42,10 @@ SHA-256: `866db9c4a351dd0d367add80c558839f934f0062e84ce196da43ea81280faaa1`
   scents score through the same engine and rank alongside catalogue bottles.
   Everything persists locally in a Room database with explicit,
   non-destructive migrations.
+- **Offline Layering Lab** — blend a base bottle and a topper straight from
+  your wardrobe or the catalogue, entirely on-device: compatibility ring,
+  today's-air fit, exact spray/dab order, expected scent profile, and blended
+  accords from each bottle's real notes and accords.
 - **140k offline catalogue search** — 140,228 fragrances ship inside the app
   as a read-only SQLite database with an FTS4 (Porter) index, so search is
   instant and fully offline. Includes an All Fragrances browser with live

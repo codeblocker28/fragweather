@@ -45,11 +45,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,7 +88,8 @@ fun DetailScreen(
     viewModel: FragWeatherViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onSwitchPerfume: (Perfume) -> Unit = {}
+    onSwitchPerfume: (Perfume) -> Unit = {},
+    onLayerWith: (Perfume) -> Unit = {}
 ) {
     val score = remember(perfume.id, weather) { weather?.let { ScoringEngine.score(perfume, it) } }
     val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
@@ -479,6 +482,22 @@ fun DetailScreen(
                         )
                     )
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { onLayerWith(perfume) },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(50)
+            ) {
+                Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Layer with this bottle",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
             }
             if (inWardrobe.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
