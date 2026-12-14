@@ -29,6 +29,10 @@ SHA-256: `36d5ced111d7fb8c7bc119bebd6a45aef8c63ac57078f75a6ec8ac7b0ffdfe75`
 | --- | --- |
 | ![Suitability breakdown](docs/screenshots/detail_suitability.png)<br><sub>Why a bottle fits today — out-of-5 ratings, suitability ring, and plain-English bars.</sub> | ![Concentration and notes](docs/screenshots/detail_notes_wardrobe.png)<br><sub>Real EDT/EDP/Parfum chips, add-to-wardrobe controls, accords, and note pyramid.</sub> |
 
+| Layering Lab | |
+| --- | --- |
+| ![Offline Layering Lab](docs/screenshots/layering_lab.png)<br><sub>Offline Layering Lab — test scent combos, compatibility scores, application order & expected accord blends (Malayan base + Hawas Ice topper).</sub> | |
+
 
 ## Features
 
@@ -42,10 +46,14 @@ SHA-256: `36d5ced111d7fb8c7bc119bebd6a45aef8c63ac57078f75a6ec8ac7b0ffdfe75`
   scents score through the same engine and rank alongside catalogue bottles.
   Everything persists locally in a Room database with explicit,
   non-destructive migrations.
-- **Offline Layering Lab** — blend a base bottle and a topper straight from
-  your wardrobe or the catalogue, entirely on-device: compatibility ring,
-  today's-air fit, exact spray/dab order, expected scent profile, and blended
-  accords from each bottle's real notes and accords.
+- **100% Offline Layering Lab** — blend a base bottle (applied first) with a
+  topper straight from your wardrobe or the 140k offline catalogue, entirely
+  on-device with zero network: a Base + Topper compatibility engine with a
+  compatibility ring and verdict, weather-adjusted Today's Air Fit for the
+  current RealFeel/humidity, exact spray/attar-oil application order and
+  dosage, an expected scent-profile preview (opening → drydown → tips), and
+  blended accord bars — all computed from each bottle's real notes and
+  accords. Try Malayan under Hawas Ice and see it score a Strong Synergy.
 - **140k offline catalogue search** — 140,228 fragrances ship inside the app
   as a read-only SQLite database with an FTS4 (Porter) index, so search is
   instant and fully offline. Includes an All Fragrances browser with live
