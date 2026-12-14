@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fragweather.app.ui.theme.FragWeatherTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,7 @@ import org.robolectric.annotation.Config
  * offline-catalogue info. Mirrors HomeScreen's state/conditional wiring.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w400dp-h900dp")
 class AboutSheetTest {
 
     @get:Rule
@@ -54,10 +55,16 @@ class AboutSheetTest {
         }
         composeRule.onNodeWithText("About FragWeather").assertIsDisplayed()
 
-        waitUntilText("made by SOMEONE YOU MAY KNOW")
+        waitUntilText("Crafted by Nazmul Arnob")
+        waitUntilText("Reach me")
         waitUntilText(AboutInfo.GITHUB_HANDLE)
         waitUntilText(AboutInfo.EMAIL)
+        waitUntilText(AboutInfo.INSTAGRAM_HANDLE)
         waitUntilText(AboutInfo.footer("1.0.0"))
+        assertTrue(
+            composeRule.onAllNodesWithText("SOMEONE YOU MAY KNOW", substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
     }
 
     private fun waitUntilText(text: String) {

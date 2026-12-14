@@ -84,6 +84,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -475,7 +479,7 @@ private fun FilterRow(
             maxLines = 1
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(items) { item ->
+            items(items, key = { it }) { item ->
                 FwChip(label = item, active = item == selected, small = true) { onSelect(item) }
             }
         }
@@ -1231,12 +1235,22 @@ internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
             color = scheme.onSurfaceVariant
         )
         Text(
-            "made by ${AboutInfo.CREATOR}",
+            "Crafted by ${AboutInfo.CREATOR}",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface
         )
         HorizontalDivider(thickness = 0.5.dp, color = scheme.onSurface.copy(alpha = 0.08f))
+
+        Text(
+            "Reach me",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp
+            ),
+            color = Color(0xFF64748B)
+        )
 
         // GitHub row — Canvas Git mark; ACTION_VIEW in runCatching so a
         // missing browser can never crash the app.
@@ -1249,13 +1263,13 @@ internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
                     }
                 },
             shape = RoundedCornerShape(16.dp),
-            color = scheme.surfaceVariant
+            color = if (isSystemInDarkTheme()) scheme.surfaceVariant else Color(0xFFF1F5F9)
         ) {
             Row(
                 Modifier.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GitMark()
+                GitMark(Modifier.size(22.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("GitHub", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -1286,31 +1300,65 @@ internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
                     }
                 },
             shape = RoundedCornerShape(16.dp),
-            color = scheme.surfaceVariant
+            color = if (isSystemInDarkTheme()) scheme.surfaceVariant else Color(0xFFF1F5F9)
         ) {
             Row(
                 Modifier.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(scheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.Email,
-                        contentDescription = null,
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    Icons.Rounded.Email,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Email", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(AboutInfo.EMAIL, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
+                Icon(
+                    Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open Email",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Instagram row — custom vector camera mark; clean profile URL.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AboutInfo.INSTAGRAM_URL)))
+                    }
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = if (isSystemInDarkTheme()) scheme.surfaceVariant else Color(0xFFF1F5F9)
+        ) {
+            Row(
+                Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    InstagramIcon,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Instagram", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(AboutInfo.INSTAGRAM_HANDLE, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open Instagram profile",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
@@ -1330,3 +1378,38 @@ internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
         }
     }
 }
+
+/** Crisp custom Instagram mark: rounded-square outline, lens circle, top-right dot. */
+private val InstagramIcon: ImageVector = ImageVector.Builder(
+    name = "Instagram",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    val strokeBrush = SolidColor(Color.Black)
+    path(fill = null, stroke = strokeBrush, strokeLineWidth = 1.8f) {
+        moveTo(8f, 3f)
+        horizontalLineTo(16f)
+        arcTo(5f, 5f, 0f, false, true, 21f, 8f)
+        verticalLineTo(16f)
+        arcTo(5f, 5f, 0f, false, true, 16f, 21f)
+        horizontalLineTo(8f)
+        arcTo(5f, 5f, 0f, false, true, 3f, 16f)
+        verticalLineTo(8f)
+        arcTo(5f, 5f, 0f, false, true, 8f, 3f)
+        close()
+    }
+    path(fill = null, stroke = strokeBrush, strokeLineWidth = 1.8f) {
+        moveTo(12f, 8.5f)
+        arcTo(3.5f, 3.5f, 0f, false, true, 12f, 15.5f)
+        arcTo(3.5f, 3.5f, 0f, false, true, 12f, 8.5f)
+        close()
+    }
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(17.6f, 5.7f)
+        arcTo(0.7f, 0.7f, 0f, false, true, 17.6f, 7.1f)
+        arcTo(0.7f, 0.7f, 0f, false, true, 17.6f, 5.7f)
+        close()
+    }
+}.build()

@@ -8,10 +8,10 @@ conditions, so the bottle you reach for actually fits the day.
 ## Download
 
 **[⬇ FragWeather v1.0.0](https://github.com/codeblocker28/fragweather/releases/latest)**
-— `FragWeather-v1.0.0.apk` (33,380,906 bytes), signed release build
+— `FragWeather-v1.0.0.apk` (33,397,290 bytes), signed release build
 (apksigner-verified, v2/v3).
 
-SHA-256: `4a46f79593d1b2684b9aabcc6a2a2d0cc9c6926c5edb13f200463b66791b33e6`
+SHA-256: `3bdd661a92cdd9d4bbdc525a4c22f4afcaac252d99b91f178f95fff4dfe5841c`
 
 > **Upgrading from a debug build?** Debug and release APKs are signed with
 > different keys, so Android treats them as different apps and will refuse
