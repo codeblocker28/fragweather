@@ -21,17 +21,21 @@ SHA-256: `36d5ced111d7fb8c7bc119bebd6a45aef8c63ac57078f75a6ec8ac7b0ffdfe75`
 
 ## Screenshots
 
-| Home | Search |
+| Home — Weather-Ranked Best Match | Search — 140,228 Fragrances, 100% Offline |
 | --- | --- |
-| ![Home screen](docs/screenshots/home.png)<br><sub>Your weather-ranked best match and wardrobe shelf at a glance.</sub> | ![Search screen](docs/screenshots/search.png)<br><sub>Instant 100% offline search across 140,228 fragrances.</sub> |
+| ![Home — Weather-Ranked Best Match](docs/screenshots/home.png)<br><sub>Your wardrobe ranked for tonight's air — Best Match hero, mood & occasion filters, ratings at a glance, and the floating live-weather pill.</sub> | ![Search — 140,228 Fragrances, 100% Offline](docs/screenshots/search.png)<br><sub>Instant on-device search by name, house, or note across the full offline catalogue, plus "Best for Tonight" picks with today's suitability %.</sub> |
 
-| Detail &amp; suitability | Notes &amp; wardrobe |
+| Fragrance Detail — Suitability &amp; Weather Breakdown | Notes, Accords &amp; Add to Wardrobe |
 | --- | --- |
-| ![Suitability breakdown](docs/screenshots/detail_suitability.png)<br><sub>Why a bottle fits today — out-of-5 ratings, suitability ring, and plain-English bars.</sub> | ![Concentration and notes](docs/screenshots/detail_notes_wardrobe.png)<br><sub>Real EDT/EDP/Parfum chips, add-to-wardrobe controls, accords, and note pyramid.</sub> |
+| ![Fragrance Detail — Suitability & Weather Breakdown](docs/screenshots/detail_suitability.png)<br><sub>Why a bottle fits today — suitability ring, plain-English 40/35/25 breakdown bars, occasion fit, and community longevity/sillage stats.</sub> | ![Notes, Accords & Add to Wardrobe](docs/screenshots/detail_notes_wardrobe.png)<br><sub>Save as Spray or Attar/Oil in real EDT/EDP concentrations, jump into Layering Lab, and explore main accords plus the Top/Middle/Base note pyramid.</sub> |
 
-| Layering Lab | |
+| Wardrobe — Your Collection, Ranked Tonight | Offline Layering Lab — Pick Base + Topper |
 | --- | --- |
-| ![Offline Layering Lab](docs/screenshots/layering_lab.png)<br><sub>Offline Layering Lab — test scent combos, compatibility scores, application order & expected accord blends (Malayan base + Hawas Ice topper).</sub> | |
+| ![Wardrobe — Your Collection, Ranked Tonight](docs/screenshots/wardrobe_list.png)<br><sub>Every bottle you own (sprays, attars & customs) ranked by tonight's suitability rings, with one tap into the Layering Lab.</sub> | ![Offline Layering Lab — Pick Base + Topper](docs/screenshots/layering_lab.png)<br><sub>Choose a base (applied first) and a topper, swap them anytime — compatibility, Today's Air Fit, and application order calculated 100% offline.</sub> |
+
+| Layering Lab Result — Compatibility &amp; Blended Accords | About FragWeather |
+| --- | --- |
+| ![Layering Lab Result — Compatibility & Blended Accords](docs/screenshots/lab_result.png)<br><sub>Strong Synergy verdict with exact spray order and dosage, opening-to-drydown profile preview, and blended accord bars for the pair.</sub> | ![About FragWeather](docs/screenshots/about.png)<br><sub>About & credits — weather-aware ranking explained, developer contact cards, version, offline catalogue size, and Open-Meteo attribution.</sub> |
 
 
 ## Features
