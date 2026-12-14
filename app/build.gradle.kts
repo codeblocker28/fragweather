@@ -13,7 +13,7 @@ android {
         applicationId = "com.fragweather.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
+        versionCode = 12
         versionName = "1.0.0"
     }
 
@@ -27,6 +27,7 @@ android {
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                enableV3Signing = true
             }
         }
     }
@@ -38,6 +39,9 @@ android {
             }
             isMinifyEnabled = true
             isShrinkResources = true
+            // Explicit release hardening (never hardcode android:debuggable in
+            // the manifest — lintVitalRelease fails that as HardcodedDebugMode).
+            isDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -107,6 +108,8 @@ class WeatherRepository(private val context: Context) {
             val freshWeather = fetchFromOpenMeteo(latitude, longitude)
             writeCache(freshWeather)
             freshWeather
+        } catch (e: CancellationException) {
+            throw e // structured concurrency: never convert cancellation into stale-cache fallback
         } catch (e: Exception) {
             // Offline after expiry: stale cache beats an error screen. Coordinates are
             // rounded for the estimate too, so no 6-decimal fix is held in memory.
@@ -175,6 +178,10 @@ class WeatherRepository(private val context: Context) {
             requestMethod = "GET"
             connectTimeout = 10_000
             readTimeout = 10_000
+            // A 3xx from a hostile portal/proxy is not weather data: never
+            // follow it to an arbitrary host — treat it as a fetch failure
+            // and serve cache/estimate instead.
+            instanceFollowRedirects = false
             setRequestProperty("User-Agent", "FragWeather/1.0 Android")
         }
         try {

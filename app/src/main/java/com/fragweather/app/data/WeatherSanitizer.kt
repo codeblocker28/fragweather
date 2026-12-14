@@ -23,6 +23,9 @@ object WeatherSanitizer {
     /** Open-Meteo forecast replies are a few KB; 512 KiB is a generous ceiling. */
     const val MAX_RESPONSE_BYTES = 512 * 1024
 
+    /** Total (not per-read) deadline for the whole response body: defeats slow-drip peers. */
+    const val MAX_RESPONSE_DURATION_MILLIS: Long = 15_000L
+
     // Physical/operational bounds. Anything outside these means the payload is
     // not trustworthy weather data, so it is clamped (never propagated raw).
     const val MIN_TEMPERATURE_C = -90.0
@@ -35,16 +38,28 @@ object WeatherSanitizer {
     class ResponseTooLargeException(val limit: Int) : IOException("Response exceeded $limit bytes")
 
     /**
-     * Reads at most [maxBytes] from [stream] and closes it.
+     * Reads at most [maxBytes] from [stream] and closes it, aborting once the
+     * total elapsed time exceeds [maxDurationMillis]. The size cap alone is
+     * not enough: a slow-drip peer (or hostile captive portal) that stalls
+     * just under the socket read timeout between every chunk would otherwise
+     * hold the IO thread for minutes. [nanoClock] is injectable for tests.
      *
      * @throws ResponseTooLargeException if the body is larger than [maxBytes];
-     * the caller treats that as a fetch failure and serves stale cache/estimate.
+     * @throws IOException if the total-duration deadline passes.
+     * The caller treats both as a fetch failure and serves stale cache/estimate.
      */
-    fun readBounded(stream: InputStream, maxBytes: Int = MAX_RESPONSE_BYTES): String {
+    fun readBounded(
+        stream: InputStream,
+        maxBytes: Int = MAX_RESPONSE_BYTES,
+        maxDurationMillis: Long = MAX_RESPONSE_DURATION_MILLIS,
+        nanoClock: () -> Long = System::nanoTime
+    ): String {
         require(maxBytes > 0) { "maxBytes must be positive" }
+        require(maxDurationMillis > 0) { "maxDurationMillis must be positive" }
         val buffer = ByteArray(8 * 1024)
         val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
         var total = 0
+        val startNanos = nanoClock()
         stream.use { input ->
             while (true) {
                 val read = input.read(buffer)
@@ -52,6 +67,10 @@ object WeatherSanitizer {
                 total += read
                 if (total > maxBytes) throw ResponseTooLargeException(maxBytes)
                 out.write(buffer, 0, read)
+                val elapsedMillis = (nanoClock() - startNanos) / 1_000_000
+                if (elapsedMillis > maxDurationMillis) {
+                    throw IOException("Response exceeded ${maxDurationMillis}ms total read deadline")
+                }
             }
         }
         return out.toString(Charsets.UTF_8)
@@ -61,14 +80,17 @@ object WeatherSanitizer {
      * Returns [weather] with numeric fields clamped into the safe ranges, or
      * null when any double is NaN/Infinity (never cache or display that).
      *
-     * Latitude/longitude are intentionally not clamped here: they are already
-     * rounded to 2 decimals by [com.fragweather.app.location.LocationProvider]
-     * before construction, and a non-finite value is rejected instead.
+     * Latitude/longitude are not clamped (they are already rounded to 2
+     * decimals by [com.fragweather.app.location.LocationProvider] before
+     * construction), but non-finite or out-of-range values are rejected —
+     * a poisoned/legacy cache row must never be served raw.
      */
     fun sanitizeWeather(weather: Weather): Weather? {
         if (!weather.temperatureC.isFinite() ||
             !weather.apparentTemperatureC.isFinite() ||
-            !weather.windSpeedKmh.isFinite()
+            !weather.windSpeedKmh.isFinite() ||
+            !weather.latitude.isFinite() || weather.latitude !in -90.0..90.0 ||
+            !weather.longitude.isFinite() || weather.longitude !in -180.0..180.0
         ) {
             return null
         }

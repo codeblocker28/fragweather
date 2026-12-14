@@ -64,7 +64,13 @@ fun filterLayeringWardrobe(
     query: String,
     exclude: LayeringScent?
 ): List<WardrobeItem> {
-    val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    // Bounded like the catalogue sanitizer (≤8 tokens × ≤64 chars): the query
+    // is re-evaluated per keystroke over the whole wardrobe, so an unbounded
+    // pasted query must not multiply into unbounded per-row substring scans.
+    val tokens = query.lowercase().split(Regex("\\s+"))
+        .map { it.take(64) }
+        .filter { it.isNotBlank() }
+        .take(8)
     return items.filter { item ->
         if (exclude != null && isSameBottle(item, exclude)) {
             return@filter false

@@ -1,7 +1,9 @@
 package com.fragweather.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -92,6 +94,50 @@ class WeatherSanitizerTest {
             org.junit.Assert.fail("expected ResponseTooLargeException")
         } catch (e: WeatherSanitizer.ResponseTooLargeException) {
             assertEquals(WeatherSanitizer.MAX_RESPONSE_BYTES, e.limit)
+        }
+    }
+
+    @Test
+    fun `rejects NaN and out-of-range coordinates instead of serving a poisoned cache`() {
+        fun at(lat: Double, lon: Double) = weather(20.0, 21.0, 50, 10.0, 0)
+            .copy(latitude = lat, longitude = lon)
+        assertNull(WeatherSanitizer.sanitizeWeather(at(Double.NaN, 90.41)))
+        assertNull(WeatherSanitizer.sanitizeWeather(at(23.81, Double.POSITIVE_INFINITY)))
+        assertNull(WeatherSanitizer.sanitizeWeather(at(91.0, 90.41)))
+        assertNull(WeatherSanitizer.sanitizeWeather(at(23.81, -181.0)))
+        assertNotNullValid(at(-90.0, 180.0))
+        assertNotNullValid(at(90.0, -180.0))
+    }
+
+    private fun assertNotNullValid(w: Weather) {
+        org.junit.Assert.assertNotNull(WeatherSanitizer.sanitizeWeather(w))
+    }
+
+    @Test
+    fun `bounded read aborts a slow-drip body at the total deadline`() {
+        var chunks = 0
+        val drip = object : java.io.InputStream() {
+            override fun read(): Int {
+                chunks++
+                return if (chunks <= 100) 0x61 else -1
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                chunks++
+                if (chunks > 100) return -1
+                b[off] = 0x61
+                return 1
+            }
+        }
+        // Fake clock advances 20 ms per chunk read: a 50 ms total deadline
+        // must trip on the 3rd chunk even though every single read is instant.
+        val clock = { chunks * 20_000_000L }
+        try {
+            WeatherSanitizer.readBounded(drip, maxBytes = 1024, maxDurationMillis = 50, nanoClock = clock)
+            org.junit.Assert.fail("expected total-deadline IOException")
+        } catch (e: WeatherSanitizer.ResponseTooLargeException) {
+            org.junit.Assert.fail("deadline must trip before the size cap: $e")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message!!.contains("deadline"))
         }
     }
 

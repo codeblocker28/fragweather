@@ -1,0 +1,15 @@
+# Dependabot: propose (SHA-pinned) action bumps and Gradle dependency
+# updates so vulnerable versions are raised deliberately, not discovered
+# after the fact. Bumps land as PRs — review before merging, never auto-merge.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

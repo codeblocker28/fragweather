@@ -6,9 +6,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- ConnectivityManager validated-internet check for manual refresh feedback. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Device coordinates via FusedLocationProviderClient; graceful fallback if denied. -->
+    <!-- Coarse (approximate) location only: the app requests a balanced-power
+         fix and rounds coordinates to ~2 decimals before any use, so precise
+         ACCESS_FINE_LOCATION would be privilege the feature never needs. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <application
         android:allowBackup="false"
@@ -25,6 +26,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.FragWeather">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

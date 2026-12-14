@@ -18,6 +18,9 @@ import kotlin.coroutines.resumeWithException
 data class Coordinates(val latitude: Double, val longitude: Double, val isFallback: Boolean)
 
 object LocationProvider {
+    /** Cap for a reverse-geocoded label persisted to DataStore (real city names are far shorter). */
+    const val MAX_CITY_NAME_LENGTH = 80
+
     /** Dhaka — sensible default for this app's home region when permission is denied. */
     val FALLBACK = Coordinates(latitude = 23.8103, longitude = 90.4125, isFallback = true)
 
@@ -61,8 +64,11 @@ object LocationProvider {
             } else {
                 runCatching {
                     @Suppress("DEPRECATION")
+                    // Privacy rule (same as the weather query/cache): never hand
+                    // exact GPS fixes to the network geocoder backend — a
+                    // 2-decimal (~1 km) fix still resolves locality/admin area.
                     val results = Geocoder(context, Locale.getDefault())
-                        .getFromLocation(coords.latitude, coords.longitude, 1)
+                        .getFromLocation(roundCoord(coords.latitude), roundCoord(coords.longitude), 1)
                     val first = results?.firstOrNull()
                     pickCityName(
                         locality = first?.locality,
@@ -74,14 +80,14 @@ object LocationProvider {
             }
         }
 
-    /** First non-blank administrative name, trimmed; null when all blank. */
+    /** First non-blank administrative name, trimmed and length-capped; null when all blank. */
     internal fun pickCityName(
         locality: String?,
         subAdminArea: String?,
         adminArea: String?,
         featureName: String?
     ): String? = listOfNotNull(locality, subAdminArea, adminArea, featureName)
-        .firstOrNull { it.isNotBlank() }?.trim()
+        .firstOrNull { it.isNotBlank() }?.trim()?.take(MAX_CITY_NAME_LENGTH)
 
     /** Two-decimal coordinate rounding (privacy rule for queries + cache). */
     internal fun roundCoord(value: Double): Double =

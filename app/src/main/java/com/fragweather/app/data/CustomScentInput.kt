@@ -40,6 +40,21 @@ object CustomScentInput {
             .trim()
 
     /**
+     * Sanitize one accord label. Accords are persisted in the catalogue's
+     * pipe-weighted wire format ("citrus:100|oud:80", built by
+     * ScoringEngine.encodeCustomAccords), so the format delimiters '|' and
+     * ':' must never survive into a persisted accord — otherwise a single
+     * typed accord ("oud:0|citrus:100") would smuggle extra weighted terms
+     * past the ≤5-accord cap. They become word separators instead.
+     */
+    fun sanitizeAccord(raw: String): String =
+        sanitizeText(raw)
+            .replace('|', ' ')
+            .replace(':', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    /**
      * Returns cleaned values or a user-facing [error]. Never throws: the
      * ViewModel surfaces [error] as a message and persists nothing.
      */
@@ -60,7 +75,7 @@ object CustomScentInput {
         if (brand.length > MAX_BRAND_LENGTH) {
             return Cleaned(name, brand, emptyList(), rawSeason, "Brand is too long (max $MAX_BRAND_LENGTH characters).")
         }
-        val accords = rawAccords.map { sanitizeText(it) }.filter { it.isNotEmpty() }
+        val accords = rawAccords.map { sanitizeAccord(it) }.filter { it.isNotEmpty() }
         if (accords.size > MAX_ACCORDS) {
             return Cleaned(name, brand, emptyList(), rawSeason, "Use $MAX_ACCORDS or fewer main accords.")
         }

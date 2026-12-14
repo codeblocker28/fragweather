@@ -69,6 +69,22 @@ class CustomScentInputTest {
     }
 
     @Test
+    fun `accord delimiters cannot smuggle extra weighted terms`() {
+        // '|' and ':' are the delimiters of the persisted pipe-weighted
+        // format ("citrus:100|oud:80"); a typed accord must not inject them.
+        assertEquals("oud 0 citrus 100", CustomScentInput.sanitizeAccord("oud:0|citrus:100"))
+        val result = CustomScentInput.validate(
+            "Name", "Brand", listOf("oud:0|citrus:100"), "SUMMER"
+        )
+        assertNull(result.error)
+        assertEquals(listOf("oud 0 citrus 100"), result.accords)
+        // Round-trip through the real encoder/parser yields exactly one term.
+        val encoded = com.fragweather.app.scoring.ScoringEngine.encodeCustomAccords(result.accords)
+        assertEquals(1, Perfume.parseWeighted(encoded).size)
+        assertEquals("oud 0 citrus 100", Perfume.parseWeighted(encoded).single().name)
+    }
+
+    @Test
     fun `rejects an unknown season`() {
         val result = CustomScentInput.validate("Name", "Brand", listOf("woody"), "SPRINGFIELD")
         assertNotNull(result.error)

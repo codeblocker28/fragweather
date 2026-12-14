@@ -125,6 +125,27 @@ class LayeringLabStateTest {
     }
 
     @Test
+    fun `wardrobe search query is token bounded`() {
+        // Positive proof of the 8-token cap: the haystack contains tokens
+        // t1..t8 but NOT "nomatch". With the cap, "nomatch" (9th token) is
+        // dropped and the bottle matches; without it the result would be empty.
+        val item = WardrobeItem(
+            id = 99, perfumeId = 0, name = "t1 t2 t3 t4 t5 t6 t7 t8", brand = "B",
+            concentration = "EDP"
+        )
+        val capped = filterLayeringWardrobe(
+            listOf(item), query = "t1 t2 t3 t4 t5 t6 t7 t8 nomatch", exclude = null
+        )
+        assertEquals(listOf(item), capped)
+        // An over-long single token is truncated to 64 chars before matching:
+        // "hawas" + 95 x's becomes a 64-char token that is not in any haystack.
+        val longResult = filterLayeringWardrobe(
+            wardrobeOf13(), query = "hawas" + "x".repeat(95), exclude = null
+        )
+        assertEquals(0, longResult.size)
+    }
+
+    @Test
     fun `already selected opposite bottle is excluded from the picker`() {
         val hawasScent = LayeringScent(
             perfume = Perfume(id = 89050, name = "Hawas Ice", brand = "Rasasi"),

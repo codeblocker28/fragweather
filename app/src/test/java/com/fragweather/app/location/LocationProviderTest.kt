@@ -38,6 +38,15 @@ class LocationProviderTest {
     }
 
     @Test
+    fun `pickCityName caps an absurd geocoder label`() {
+        val long = "x".repeat(200)
+        assertEquals(
+            LocationProvider.MAX_CITY_NAME_LENGTH,
+            LocationProvider.pickCityName(long, null, null, null)!!.length
+        )
+    }
+
+    @Test
     fun `roundCoord applies the two decimal privacy rule`() {
         assertEquals(23.81, LocationProvider.roundCoord(23.8103), 0.0)
         assertEquals(90.41, LocationProvider.roundCoord(90.4125), 0.0)
