@@ -2,6 +2,7 @@ package com.fragweather.app.scoring
 
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.WardrobeFormat
+import com.fragweather.app.data.WardrobeItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -82,5 +83,56 @@ class LayeringLabStateTest {
         val state = LayeringLabUiState().withQuery("hawas")
         assertTrue(state.query.isNotEmpty())
         assertEquals("", state.clearQuery().query)
+    }
+
+    private fun wardrobeOf13(): List<WardrobeItem> =
+        (1..10).map { i ->
+            WardrobeItem(
+                id = i.toLong(), perfumeId = 1000L + i,
+                name = "Scent %02d".format(i), brand = "Brand$i", concentration = "EDP"
+            )
+        } + listOf(
+            WardrobeItem(id = 11, perfumeId = 2000, name = "Extra Eleven", brand = "Brand11", concentration = "EDP"),
+            WardrobeItem(id = 12, perfumeId = 89050, name = "Hawas Ice", brand = "Rasasi", concentration = "EDP"),
+            WardrobeItem(
+                id = 13, perfumeId = 0, name = "Home Oud Attar", brand = "Custom",
+                format = "ATTAR", concentration = "Pure Oil", customAccords = "oud:100|amber:80"
+            )
+        )
+
+    @Test
+    fun `blank query shows every wardrobe bottle including beyond ten`() {
+        val all = filterLayeringWardrobe(wardrobeOf13(), query = "", exclude = null)
+        assertEquals(13, all.size)
+        val names = all.map { it.name }
+        assertTrue(names.contains("Extra Eleven"))
+        assertTrue(names.contains("Hawas Ice"))
+        assertTrue(names.contains("Home Oud Attar"))
+    }
+
+    @Test
+    fun `searching hawas ice filters the wardrobe case-insensitively`() {
+        val items = wardrobeOf13()
+        val lower = filterLayeringWardrobe(items, query = "hawas ice", exclude = null)
+        assertEquals(listOf("Hawas Ice"), lower.map { it.name })
+
+        val upper = filterLayeringWardrobe(items, query = "HAWAS ICE", exclude = null)
+        assertEquals(listOf("Hawas Ice"), upper.map { it.name })
+
+        // Notes (custom accords) are searchable too.
+        val byNotes = filterLayeringWardrobe(items, query = "oud", exclude = null)
+        assertTrue(byNotes.map { it.name }.contains("Home Oud Attar"))
+    }
+
+    @Test
+    fun `already selected opposite bottle is excluded from the picker`() {
+        val hawasScent = LayeringScent(
+            perfume = Perfume(id = 89050, name = "Hawas Ice", brand = "Rasasi"),
+            format = WardrobeFormat.SPRAY,
+            concentration = "EDP"
+        )
+        val filtered = filterLayeringWardrobe(wardrobeOf13(), query = "", exclude = hawasScent)
+        assertEquals(12, filtered.size)
+        assertTrue(filtered.none { it.perfumeId == 89050L })
     }
 }

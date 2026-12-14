@@ -56,6 +56,7 @@ import com.fragweather.app.data.WardrobeFormat
 import com.fragweather.app.data.WardrobeItem
 import com.fragweather.app.data.Weather
 import com.fragweather.app.scoring.LayerSlot
+import com.fragweather.app.scoring.filterLayeringWardrobe
 import com.fragweather.app.scoring.LayeringEngine
 import com.fragweather.app.scoring.LayeringLabUiState
 import com.fragweather.app.scoring.LayeringResult
@@ -250,14 +251,24 @@ fun LayeringLabScreen(
                     )
                 )
                 Spacer(Modifier.height(8.dp))
+                val pickerWardrobe = remember(wardrobe, uiState.query, uiState.choosing, uiState.base, uiState.top) {
+                    val opposite = if (uiState.choosing == LayerSlot.BASE) uiState.top else uiState.base
+                    filterLayeringWardrobe(wardrobe, uiState.query, opposite)
+                }
                 if (wardrobe.isEmpty()) {
                     Text(
                         "No saved bottles yet — search the catalogue below.",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                         color = scheme.onSurfaceVariant
                     )
+                } else if (pickerWardrobe.isEmpty()) {
+                    Text(
+                        "No wardrobe bottles match \"${uiState.query}\".",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = scheme.onSurfaceVariant
+                    )
                 } else {
-                    wardrobe.take(10).forEach { item ->
+                    pickerWardrobe.forEach { item ->
                         PickerRow(
                             name = item.name,
                             sub = item.brand.ifBlank { "Custom scent" },

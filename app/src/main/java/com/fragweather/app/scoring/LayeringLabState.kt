@@ -1,5 +1,7 @@
 package com.fragweather.app.scoring
 
+import com.fragweather.app.data.WardrobeItem
+
 /** Which Layering Lab slot the picker is currently choosing for. */
 enum class LayerSlot { BASE, TOP }
 
@@ -48,4 +50,40 @@ data class LayeringLabUiState(
     fun swap(): LayeringLabUiState = copy(base = top, top = base)
 
     fun resetOnExit(): LayeringLabUiState = LayeringLabUiState()
+}
+
+/**
+ * Wardrobe picker list: every bottle (no cap), filtered live against the
+ * search [query] by name, brand, or notes (custom accords), case-insensitive
+ * — every whitespace token in the query must appear in the haystack. The
+ * already-selected opposite slot's bottle ([exclude]) is hidden so a pair
+ * never layers a bottle over itself. Blank query shows the full wardrobe.
+ */
+fun filterLayeringWardrobe(
+    items: List<WardrobeItem>,
+    query: String,
+    exclude: LayeringScent?
+): List<WardrobeItem> {
+    val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return items.filter { item ->
+        if (exclude != null && isSameBottle(item, exclude)) {
+            return@filter false
+        }
+        if (tokens.isEmpty()) {
+            return@filter true
+        }
+        val haystack = (item.name + " " + item.brand + " " + item.customAccords).lowercase()
+        tokens.all { it in haystack }
+    }
+}
+
+private fun isSameBottle(item: WardrobeItem, scent: LayeringScent): Boolean {
+    val perfume = scent.perfume
+    return if (item.perfumeId > 0) {
+        perfume.id == item.perfumeId
+    } else {
+        perfume.id == 0L &&
+            item.name.equals(perfume.name, ignoreCase = true) &&
+            item.brand.equals(perfume.brand, ignoreCase = true)
+    }
 }
