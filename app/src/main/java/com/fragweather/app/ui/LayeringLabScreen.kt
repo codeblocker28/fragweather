@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
@@ -36,6 +37,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +55,14 @@ import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.WardrobeFormat
 import com.fragweather.app.data.WardrobeItem
 import com.fragweather.app.data.Weather
+import com.fragweather.app.scoring.LayerSlot
 import com.fragweather.app.scoring.LayeringEngine
+import com.fragweather.app.scoring.LayeringLabUiState
 import com.fragweather.app.scoring.LayeringResult
 import com.fragweather.app.scoring.LayeringScent
 import kotlin.math.roundToInt
 
-private enum class LayerSlot { BASE, TOP }
+
 
 /**
  * 100% Offline Layering Lab: pick a base bottle (worn first) and a topper,
@@ -75,28 +80,41 @@ fun LayeringLabScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var base by remember { mutableStateOf(initialBase) }
-    var top by remember { mutableStateOf(initialTop) }
-    var choosing by remember { mutableStateOf<LayerSlot?>(null) }
+    var uiState by remember { mutableStateOf(LayeringLabUiState(base = initialBase, top = initialTop)) }
+
+    // The picker query lives in the Lab state; mirror it into the shared
+    // ViewModel search (debounced) so catalogue results follow the box.
+    // Selecting/switching/clearing in the state resets the query, which
+    // this effect propagates as an empty search.
+    LaunchedEffect(uiState.query) { viewModel.onQueryChange(uiState.query) }
+
+    // Leaving the Lab (back press / exit) resets scents + query so the next
+    // entry from Wardrobe starts fresh. A base prefilled from Detail
+    // ("Layer with this bottle") survives entry — this only runs on dispose.
+    DisposableEffect(Unit) {
+        onDispose {
+            uiState = uiState.resetOnExit()
+            viewModel.onQueryChange("")
+        }
+    }
 
     val query by viewModel.query.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
 
-    val result = remember(base, top, weather) {
-        val b = base
-        val t = top
+    val result = remember(uiState.base, uiState.top, weather) {
+        val b = uiState.base
+        val t = uiState.top
         if (b != null && t != null) LayeringEngine.analyze(b, t, weather) else null
     }
 
     fun apply(slot: LayerSlot, scent: LayeringScent) {
-        if (slot == LayerSlot.BASE) base = scent else top = scent
-        choosing = null
+        uiState = uiState.select(slot, scent)
     }
 
     fun pickWardrobe(item: WardrobeItem) {
-        val slot = choosing ?: return
+        val slot = uiState.choosing ?: return
         if (item.perfumeId > 0 && item.customAccords.isBlank()) {
             viewModel.findPerfume(item.perfumeId) { found ->
                 apply(slot, LayeringScent(found ?: syntheticPerfume(item), item.wardrobeFormat, item.concentration))
@@ -153,9 +171,9 @@ fun LayeringLabScreen(
             eyebrow = "Base · applied first",
             emptyTitle = "Choose a base scent",
             helper = "Heavier, longer-lasting bottle — or an attar/oil.",
-            scent = base,
-            onChoose = { choosing = LayerSlot.BASE },
-            onClear = { base = null }
+            scent = uiState.base,
+            onChoose = { uiState = uiState.openPicker(LayerSlot.BASE) },
+            onClear = { uiState = uiState.clear(LayerSlot.BASE) }
         )
 
         Spacer(Modifier.height(12.dp))
@@ -166,11 +184,7 @@ fun LayeringLabScreen(
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier
                     .size(40.dp)
-                    .clickable {
-                        val tmp = base
-                        base = top
-                        top = tmp
-                    }
+                    .clickable { uiState = uiState.swap() }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -187,16 +201,16 @@ fun LayeringLabScreen(
             eyebrow = "Topper · layered on top",
             emptyTitle = "Choose a topper scent",
             helper = "Brighter, lighter bottle layered over the base.",
-            scent = top,
-            onChoose = { choosing = LayerSlot.TOP },
-            onClear = { top = null }
+            scent = uiState.top,
+            onChoose = { uiState = uiState.openPicker(LayerSlot.TOP) },
+            onClear = { uiState = uiState.clear(LayerSlot.TOP) }
         )
 
-        if (choosing != null) {
+        if (uiState.choosing != null) {
             Spacer(Modifier.height(16.dp))
             OpaqueCard(shape = RoundedCornerShape(28.dp)) {
                 Text(
-                    if (choosing == LayerSlot.BASE) "Choose base scent" else "Choose topper scent",
+                    if (uiState.choosing == LayerSlot.BASE) "Choose base scent" else "Choose topper scent",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
@@ -210,12 +224,19 @@ fun LayeringLabScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = { viewModel.onQueryChange(it) },
+                    value = uiState.query,
+                    onValueChange = { uiState = uiState.withQuery(it) },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Search the offline catalogue") },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (uiState.query.isNotEmpty()) {
+                            IconButton(onClick = { uiState = uiState.clearQuery() }) {
+                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                            }
+                        }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(50)
@@ -261,11 +282,11 @@ fun LayeringLabScreen(
                         name = perfume.name,
                         sub = perfume.brand,
                         badge = formatLabel(scent.format),
-                        onClick = { apply(choosing!!, scent) }
+                        onClick = { apply(uiState.choosing!!, scent) }
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                TextButton(onClick = { choosing = null }) {
+                TextButton(onClick = { uiState = uiState.closePicker() }) {
                     Text("Done")
                 }
             }

@@ -131,7 +131,7 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
     }
 
     BackHandler(enabled = detailPerfume != null || showLayerLab) {
-        if (showLayerLab) showLayerLab = false else detailPerfume = null
+        if (showLayerLab) { showLayerLab = false; layerBase = null; layerTop = null } else detailPerfume = null
     }
 
     fun requestLocationPermission(manual: Boolean = false) {
@@ -230,7 +230,7 @@ fun FragWeatherApp(viewModel: FragWeatherViewModel) {
                     weather = weather,
                     initialBase = layerBase,
                     initialTop = layerTop,
-                    onBack = { showLayerLab = false },
+                    onBack = { showLayerLab = false; layerBase = null; layerTop = null },
                     modifier = contentModifier
                 )
             } else if (detail != null) {
