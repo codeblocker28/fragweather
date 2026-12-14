@@ -134,7 +134,9 @@ fun HomeScreen(
     var mood by remember { mutableStateOf(MoodFilter.ALL) }
     val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val cityName by viewModel.cityName.collectAsStateWithLifecycle()
-    val filteredWardrobe = rankedWardrobe.filter { mood.matches(it, weather) }
+    val filteredWardrobe = remember(rankedWardrobe, mood, weather) {
+        rankedWardrobe.filter { mood.matches(it, weather) }
+    }
 
     // Wardrobe shelf (#2+) scroll state: always reset to the first card (#2)
     // whenever the mood/occasion filter, list size, or top-ranked bottle
