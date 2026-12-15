@@ -512,6 +512,14 @@ private fun LayeringResultCard(result: LayeringResult, onWearFeedback: (Int) -> 
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = scheme.onSurfaceVariant
                 )
+                result.weatherNote?.let { note ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = scheme.primary
+                    )
+                }
             }
         }
 

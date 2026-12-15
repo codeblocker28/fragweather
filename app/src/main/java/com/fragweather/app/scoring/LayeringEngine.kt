@@ -4,6 +4,7 @@ import com.fragweather.app.data.ConcentrationFamily
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.WardrobeFormat
 import com.fragweather.app.data.Weather
+import java.time.LocalDate
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -58,7 +59,8 @@ data class LayeringResult(
     val warnings: List<String>,
     val communityBadge: String? = null,
     val communityInsight: String? = null,
-    val personalBias: Int = 0
+    val personalBias: Int = 0,
+    val weatherNote: String? = null
 ) {
     val verdictLabel: String get() = verdict.label
 }
@@ -106,7 +108,8 @@ object LayeringEngine {
             base, top,
             weather?.apparentTemperatureC ?: weather?.temperatureC,
             weather?.humidityPercent,
-            community, personalBias
+            community, personalBias,
+            weather?.windSpeedKmh
         )
 
     fun analyze(
@@ -115,7 +118,9 @@ object LayeringEngine {
         apparentTemperatureC: Double?,
         humidityPercent: Int?,
         community: CommunityCalibration? = null,
-        personalBias: Int = 0
+        personalBias: Int = 0,
+        windSpeedKmh: Double? = null,
+        date: LocalDate = LocalDate.now()
     ): LayeringResult {
         val baseTerms = termMap(base.perfume)
         val topTerms = termMap(top.perfume)
@@ -222,23 +227,49 @@ object LayeringEngine {
             else -> LayeringVerdict.HEAVY_CLASH
         }
 
-        // --- Weather fit: heavy layering projects harder in hot, humid air. ---
+        // --- Weather fit: per-bottle suitability physics in today's air. ---
+        // Compatibility is weather-independent chemistry; Today's Air Fit is
+        // the sillage-weighted blend of each bottle's own ScoringEngine
+        // total in today's RealFeel/humidity/wind, so a proven summer pair
+        // collapses in winter air instead of inheriting a static ~92.
         val realFeel = apparentTemperatureC ?: 24.0
         val humidity = (humidityPercent ?: 65).toDouble()
         val hot = realFeel >= 30.0 || humidity >= 80.0
-        var fit = 96.0
-        if (realFeel > 27.0) fit -= min((realFeel - 27.0) * 2.0, 36.0)
-        if (humidity > 70.0) fit -= min((humidity - 70.0) * 0.3, 9.0)
-        if (combinedSill > 6.0) fit -= min((combinedSill - 6.0) * 5.0, 20.0)
-        if (realFeel >= 30.0 && combinedSill >= 7.0) fit -= 8.0
-        if (realFeel >= 32.0 && dualNuclear) fit -= 6.0
-        val weatherFit = fit.roundToInt().coerceIn(20, 96)
+        var weatherNote: String? = null
+        val weatherFit: Int
+        if (apparentTemperatureC != null) {
+            val scoringWeather = Weather(
+                temperatureC = realFeel,
+                apparentTemperatureC = realFeel,
+                humidityPercent = humidityPercent ?: 65,
+                windSpeedKmh = windSpeedKmh ?: 10.0,
+                isDay = true,
+                weatherCode = 0,
+                latitude = 0.0,
+                longitude = 0.0,
+                fetchedAtMillis = 0L
+            )
+            val baseTotal = ScoringEngine.score(base.perfume, scoringWeather, date).total
+            val topTotal = ScoringEngine.score(top.perfume, scoringWeather, date).total
+            weatherFit = (((baseTotal * baseSillEff + topTotal * topSillEff) /
+                (baseSillEff + topSillEff)).roundToInt()).coerceIn(0, 100)
+            if (weatherFit < 65 && realFeel <= 16.0 && baseFresh + topFresh >= 35) {
+                weatherNote = "Cool ${realFeel.roundToInt()}°C air mutes fresh citrus/fruity projection — best in warm weather"
+            }
+        } else {
+            var fit = 96.0
+            if (realFeel > 27.0) fit -= min((realFeel - 27.0) * 2.0, 36.0)
+            if (humidity > 70.0) fit -= min((humidity - 70.0) * 0.3, 9.0)
+            if (combinedSill > 6.0) fit -= min((combinedSill - 6.0) * 5.0, 20.0)
+            if (realFeel >= 30.0 && combinedSill >= 7.0) fit -= 8.0
+            if (realFeel >= 32.0 && dualNuclear) fit -= 6.0
+            weatherFit = fit.roundToInt().coerceIn(20, 96)
+        }
         if (hot && combinedSill >= 7.0) {
             warnings += "High heat and humidity push projection hard — cut trigger counts."
         }
 
-        val suggested = communityCombo?.order?.takeIf { it.isNotBlank() }
-            ?: suggestedApplication(base, top, baseSillEff, combinedSill, hot)
+        val suggested = suggestedApplication(base, top, baseSillEff, combinedSill, hot)
         val profile = expectedProfile(
             base, top, baseTerms, topTerms,
             baseFresh, topFresh, baseDeep,
@@ -262,7 +293,8 @@ object LayeringEngine {
             warnings = warnings.distinct(),
             communityBadge = if (communityCombo != null) "Community-Proven Pair" else null,
             communityInsight = communityCombo?.insight?.takeIf { it.isNotBlank() },
-            personalBias = personalBias
+            personalBias = personalBias,
+            weatherNote = weatherNote
         )
     }
 
@@ -276,19 +308,22 @@ object LayeringEngine {
         val baseSprays = if (hot || baseSillEff >= 4.0) 1 else 2
         val topSprayLabel = if (hot || combinedSill >= 7.5) "1 spray" else "1–2 sprays"
         fun sprays(count: Int) = if (count == 1) "1 spray" else "$count sprays"
+        // Generated from the SELECTED bottles only. A matched combo's
+        // curated `order` text names its own bottles and must never be
+        // rendered verbatim for an unrelated selection.
         return when {
             base.format == WardrobeFormat.ATTAR && top.format == WardrobeFormat.SPRAY ->
-                "Base: ${base.displayName} (1 dab on pulse points) → " +
-                    "Top: ${top.displayName} on clothing/hair (1 spray)"
+                "1 dab ${base.displayName} on pulse points first, let settle 2 min, " +
+                    "then $topSprayLabel ${top.displayName} on shirt"
             base.format == WardrobeFormat.SPRAY && top.format == WardrobeFormat.ATTAR ->
-                "Base: ${base.displayName} (${sprays(baseSprays)}) → " +
-                    "Top: ${top.displayName} (1 dab on pulse points)"
+                "${sprays(baseSprays)} ${base.displayName} on chest first, let settle 2 min, " +
+                    "then 1 dab ${top.displayName} on pulse points"
             base.format == WardrobeFormat.ATTAR && top.format == WardrobeFormat.ATTAR ->
-                "Base: ${base.displayName} (1 dab) → " +
-                    "Top: ${top.displayName} (1 dab on a different pulse point)"
+                "1 dab ${base.displayName} on pulse points first, let settle 2 min, " +
+                    "then 1 dab ${top.displayName} on a different pulse point"
             else ->
-                "Base: ${base.displayName} (${sprays(baseSprays)}) → " +
-                    "Top: ${top.displayName} ($topSprayLabel)"
+                "${sprays(baseSprays)} ${base.displayName} on chest/neck first, let settle 2 min, " +
+                    "then $topSprayLabel ${top.displayName} on collar/wrists"
         }
     }
 
@@ -305,9 +340,16 @@ object LayeringEngine {
         hot: Boolean,
         warnings: List<String>
     ): List<String> {
-        val topLead = leadTerm(topTerms, FRESH_KEYS)
+        // Leads come from real accord weights first; note names only fill
+        // gaps, so e.g. Hawas Ice's drydown leads with its first base note
+        // (Musk), never a stray deep-keyed note like Amber.
+        val baseAccordTerms = termMapOf(base.perfume.accords)
+        val topAccordTerms = termMapOf(top.perfume.accords)
+        val topLead = leadTerm(topAccordTerms, FRESH_KEYS)
+            ?: top.perfume.notesTop.firstOrNull()?.name
             ?: top.perfume.accords.firstOrNull()?.name ?: "the top notes"
-        val baseLead = leadTerm(baseTerms, DEEP_KEYS)
+        val baseLead = leadTerm(baseAccordTerms, DEEP_KEYS)
+            ?: base.perfume.notesBase.firstOrNull()?.name
             ?: base.perfume.accords.firstOrNull()?.name ?: "the base notes"
 
         val opening = if (topFresh >= 35) {
@@ -368,6 +410,15 @@ object LayeringEngine {
         (base + top).forEach { term ->
             val key = norm(term.name)
             if (key.isNotBlank()) out[key] = (out[key] ?: 0) + term.score
+        }
+        return out
+    }
+
+    private fun termMapOf(terms: List<com.fragweather.app.data.WeightedTerm>): Map<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        terms.forEach { term ->
+            val key = norm(term.name)
+            if (key.isNotBlank()) out[key] = maxOf(out[key] ?: 0, term.score)
         }
         return out
     }

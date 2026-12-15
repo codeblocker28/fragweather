@@ -157,7 +157,7 @@ class CommunityCalibration internal constructor(
     }
 
     private fun archetypeSideOk(overlap: Int, sideSize: Int): Boolean =
-        overlap >= minOf(2, sideSize)
+        overlap >= 3
 
     private fun scentTokens(perfume: Perfume): Set<String> {
         val out = mutableSetOf<String>()

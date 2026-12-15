@@ -3,6 +3,7 @@ package com.fragweather.app.scoring
 import com.fragweather.app.data.Perfume
 import com.fragweather.app.data.WardrobeFormat
 import com.fragweather.app.data.Weather
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,10 +20,12 @@ class LayeringEngineTest {
     private fun perfume(
         id: Long, name: String, brand: String,
         longevity: Float, sillage: Float,
-        accords: String, top: String = "", middle: String = "", baseNotes: String = ""
+        accords: String, top: String = "", middle: String = "", baseNotes: String = "",
+        winter: Int = 0, spring: Int = 0, summer: Int = 0, autumn: Int = 0, people: Int = 0
     ) = Perfume(
         id = id, name = name, brand = brand,
         longevityAvg = longevity, sillageAvg = sillage,
+        winter = winter, spring = spring, summer = summer, autumn = autumn, people = people,
         accordsRaw = accords, notesTopRaw = top,
         notesMiddleRaw = middle, notesBaseRaw = baseNotes
     )
@@ -33,7 +36,8 @@ class LayeringEngineTest {
         accords = "fruity:100|citrus:89|sweet:39|fresh:34|aromatic:32|musky:29|powdery:27",
         top = "Apple:88|Italian Lemon:60|Sicilian Bergamot:56",
         middle = "Plum:100|Orange Blossom:20|Cardamon:6",
-        baseNotes = "Musk:36|Amber:20|Driftwood:4|Moss:0"
+        baseNotes = "Musk:36|Amber:20|Driftwood:4|Moss:0",
+        winter = 1277, spring = 5375, summer = 6355, autumn = 2686, people = 8416
     )
 
     // perfumes.db id 64372 (Afnan): smoky/amber/oud base (Supremacy family).
@@ -42,7 +46,8 @@ class LayeringEngineTest {
         accords = "amber:100|smoky:85|fresh spicy:55|woody:48|warm spicy:45|oud:42|balsamic:39",
         top = "Oregano:62|Spices:56|Bergamot:0",
         middle = "Opoponax:49|Amber:36|Labdanum:25",
-        baseNotes = "Smoke:100|Agarwood (Oud):48|Leather:31|Patchouli:22"
+        baseNotes = "Smoke:100|Agarwood (Oud):48|Leather:31|Patchouli:22",
+        winter = 831, spring = 296, summer = 116, autumn = 694, people = 1236
     )
 
     private val mildWeather = Weather(
@@ -60,7 +65,7 @@ class LayeringEngineTest {
         )
         assertTrue("score=${result.compatibilityScore}", result.compatibilityScore >= 80)
         assertEquals(LayeringVerdict.STRONG_SYNERGY, result.verdict)
-        assertTrue("air=${result.weatherFitScore}", result.weatherFitScore >= 80)
+        assertTrue("air=${result.weatherFitScore}", result.weatherFitScore >= 55)
 
         val blended = result.combinedAccords.map { it.name }
         assertEquals(5, blended.size)
@@ -95,7 +100,7 @@ class LayeringEngineTest {
             apparentTemperatureC = 24.0, humidityPercent = 60
         )
         assertTrue(result.suggestedApplication.contains("pulse point"))
-        assertTrue(result.suggestedApplication.contains("clothing"))
+        assertTrue(result.suggestedApplication.contains("shirt"))
         assertTrue(
             result.suggestedApplication.indexOf("Musk Tahara Royale") <
                 result.suggestedApplication.indexOf("Warm Vanilla Amber")
@@ -169,7 +174,7 @@ class LayeringEngineTest {
             apparentTemperatureC = 33.0, humidityPercent = 85
         )
         assertTrue(mild.suggestedApplication.contains("2 sprays"))
-        assertTrue(hot.suggestedApplication.contains("(1 spray)"))
+        assertTrue(hot.suggestedApplication.contains("1 spray "))
         assertTrue(!hot.suggestedApplication.contains("1–2"))
         assertTrue(hot.weatherFitScore < mild.weatherFitScore)
     }
@@ -196,7 +201,7 @@ class LayeringEngineTest {
     }
 
     @Test
-    fun `curated exact pair applies synergy boost order and insight`() {
+    fun `curated exact pair applies synergy boost badge and insight with dynamic order`() {
         val calibration = CommunityCalibration(
             bottles = emptyList(),
             combos = listOf(
@@ -230,7 +235,9 @@ class LayeringEngineTest {
         assertEquals(minOf(100, plain.compatibilityScore + 12), boosted.compatibilityScore)
         assertEquals("Community-Proven Pair", boosted.communityBadge)
         assertEquals("Exact community insight", boosted.communityInsight)
-        assertEquals("Exact community order", boosted.suggestedApplication)
+        assertTrue(boosted.suggestedApplication.contains("Club de Nuit Intense Man"))
+        assertTrue(boosted.suggestedApplication.contains("Baccarat Rouge 540"))
+        assertTrue(!boosted.suggestedApplication.contains("Exact community order"))
     }
 
     @Test
@@ -241,7 +248,7 @@ class LayeringEngineTest {
                 CommunityCombo(
                     baseName = "ZZZ Base", baseBrand = "Nowhere",
                     topperName = "ZZZ Topper", topperBrand = "Nowhere",
-                    baseArchetype = "smoky_woody", topperArchetype = "fresh_citrus",
+                    baseArchetype = "smoky_woody_cedar", topperArchetype = "fresh_citrus_bergamot",
                     synergyBoost = 10, order = "Archetype order", insight = "Archetype insight"
                 )
             )
@@ -267,6 +274,72 @@ class LayeringEngineTest {
         assertEquals(minOf(100, plain.compatibilityScore + 10), boosted.compatibilityScore)
         assertEquals("Community-Proven Pair", boosted.communityBadge)
         assertEquals("Archetype insight", boosted.communityInsight)
-        assertEquals("Archetype order", boosted.suggestedApplication)
+        assertTrue(boosted.suggestedApplication.contains("Smoky Base"))
+        assertTrue(boosted.suggestedApplication.contains("Citrus Splash"))
+        assertTrue(!boosted.suggestedApplication.contains("Archetype order"))
+    }
+
+    // --- Today's Air Fit regression fixtures (perfumes.db rows) ---
+
+    private val supremacyCE = perfume(
+        999002, "Supremacy Collector's Edition Pour Homme", "Afnan", 4.0f, 2.85f,
+        accords = "fruity:100|sweet:88|white floral:79|citrus:76|amber:58|mossy:50|tropical:45|animalic:45",
+        top = "Pineapple:100|Bergamot:48|White Flowers:22|Apple:0",
+        middle = "Orange Blossom:25|Birch:17|Amber:8",
+        baseNotes = "oak moss:40|Musk:20|Ambergris:7",
+        winter = 5398, spring = 6503, summer = 6253, autumn = 6095, people = 10137
+    )
+
+    private val liquidBrun = perfume(
+        999003, "Liquid Brun", "French Avenue", 3.86f, 2.69f,
+        accords = "sweet:100|warm spicy:97|vanilla:95|cinnamon:70|white floral:44|powdery:44|aromatic:40|citrus:40",
+        top = "Cinnamon:69|Orange Blossom:36|Cardamom:33|Bergamot:0",
+        middle = "Bourbon Vanilla:100|elemi:3",
+        baseNotes = "Praline:63|Ambroxan:13|Musk:9|Guaiac Wood:9",
+        winter = 10854, spring = 2442, summer = 873, autumn = 8762, people = 14529
+    )
+
+    private val manta = perfume(
+        999004, "Manta", "Ibraheem AlQurashi", 4.68f, 3.56f,
+        accords = "fruity:100|warm spicy:64|leather:63|oud:59|amber:59|tropical:51|sweet:39|animalic:33",
+        top = "Tropical Fruits:80|Saffron:80|Blackcurrant:20",
+        middle = "Agarwood:100|Oud:100|Berries:60|Benzoin:0",
+        baseNotes = "Leather:60|Amber:60|Patchouli:20|Vanilla:0",
+        winter = 13, spring = 10, summer = 2, autumn = 10, people = 26
+    )
+
+    @Test
+    fun `summer pair air fit collapses in 12C winter`() {
+        val result = LayeringEngine.analyze(
+            base = LayeringScent.fromPerfume(hawasIce),
+            top = LayeringScent.fromPerfume(supremacyCE),
+            apparentTemperatureC = 12.0, humidityPercent = 84,
+            windSpeedKmh = 8.0, date = LocalDate.of(2026, 1, 15)
+        )
+        assertTrue("air=${result.weatherFitScore}", result.weatherFitScore < 65)
+        assertTrue(result.weatherNote?.contains("Cool 12°C air mutes fresh citrus/fruity projection") == true)
+        assertTrue(result.expectedProfile.joinToString(" ").contains("Hawas Ice's Musk"))
+    }
+
+    @Test
+    fun `summer pair air fit recovers in 30C summer`() {
+        val result = LayeringEngine.analyze(
+            base = LayeringScent.fromPerfume(hawasIce),
+            top = LayeringScent.fromPerfume(supremacyCE),
+            apparentTemperatureC = 30.0, humidityPercent = 70,
+            windSpeedKmh = 8.0, date = LocalDate.of(2026, 7, 15)
+        )
+        assertTrue("air=${result.weatherFitScore}", result.weatherFitScore >= 70)
+    }
+
+    @Test
+    fun `winter pair keeps high air fit in 12C winter`() {
+        val result = LayeringEngine.analyze(
+            base = LayeringScent.fromPerfume(liquidBrun),
+            top = LayeringScent.fromPerfume(manta),
+            apparentTemperatureC = 12.0, humidityPercent = 84,
+            windSpeedKmh = 8.0, date = LocalDate.of(2026, 1, 15)
+        )
+        assertTrue("air=${result.weatherFitScore}", result.weatherFitScore >= 70)
     }
 }
