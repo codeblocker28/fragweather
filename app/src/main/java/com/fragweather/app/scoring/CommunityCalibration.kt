@@ -71,12 +71,31 @@ class CommunityCalibration internal constructor(
         return null
     }
 
-    /** Short Detail/Lab badge, e.g. "Community: Beast Mode". */
+    /**
+     * Short Detail/Lab badge, e.g. "Community: Beast Mode".
+     *
+     * Priority: season-dominant archetype > curated tag (season-guarded) >
+     * Office Safe / All-Season synth. Never blank when votes suffice.
+     *
+     * Regression guard (High Heat King bug): a curated season tag may never
+     * contradict the catalogue season votes shown in the same UI ("Community
+     * votes peak in winter for this one"). Heavy winter bottles (A*Men,
+     * Spicebomb, Liquid Brun) therefore degrade to winter badges, and High
+     * Heat King requires summer to dominate winter AND fall (share >= 0.40)
+     * without heavy accords dominating. Mirrors the web classifier exactly.
+     */
     fun badgeFor(perfume: Perfume): String? {
-        val tag = bottleFor(perfume)?.tags?.firstOrNull() ?: return null
-        val pretty = tag.split('_')
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+        val curated = bottleFor(perfume)?.tags?.firstOrNull()
+        val tag = seasonBadgeTag(perfume)
+            ?: if (curated != null) correctSeasonTag(curated, perfume) else versatileBadgeTag(perfume)
+        if (tag.isNullOrBlank()) return null
+        val pretty = if (tag == "all_season_staple") {
+            "All-Season Staple"
+        } else {
+            tag.split('_')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+        }
         return if (pretty.isBlank()) null else "Community: $pretty"
     }
 
@@ -207,6 +226,87 @@ class CommunityCalibration internal constructor(
             "br540" to "baccarat rouge 540"
         )
     }
+}
+
+private val HEAVY_BADGE_TERMS = setOf(
+    "warm spicy", "sweet", "caramel", "vanilla", "tobacco", "amber", "oud", "leather"
+)
+
+private val CLEAN_BADGE_TERMS = setOf(
+    "citrus", "aquatic", "green", "aromatic", "clean", "musky", "fresh", "woody"
+)
+
+private fun heavyDominant(perfume: Perfume): Boolean =
+    perfume.accords.take(3).any { it.score >= 70 && it.name.lowercase() in HEAVY_BADGE_TERMS }
+
+/**
+ * Season-consistency guard for a curated tag: High Heat King only survives
+ * when summer is dominant (summer > winter, summer > fall, share >= 0.40)
+ * without heavy accords dominating; a winter-dominant bottle degrades to a
+ * winter badge instead. Mirrors web `correctSeasonTag` exactly.
+ */
+internal fun correctSeasonTag(tag: String, perfume: Perfume): String? {
+    val winter = perfume.winter
+    val summer = perfume.summer
+    val autumn = perfume.autumn
+    val total = winter + perfume.spring + summer + autumn
+    if (total <= 0) return tag
+    val summerShare = summer.toDouble() / total
+    val winterShare = winter.toDouble() / total
+    val heavy = heavyDominant(perfume)
+    val summerDominant = summer > winter && summer > autumn && summerShare >= 0.40
+    val winterDominant = winter > summer && winter >= autumn && winterShare >= 0.35
+    return when (tag) {
+        "high_heat_king" -> when {
+            summerDominant && !heavy -> tag
+            winterDominant -> if (perfume.sillageAvg >= 2.8f) "cold_weather_beast" else "winter_king"
+            else -> null
+        }
+        "winter_beast" -> if (summerDominant && !heavy) "high_heat_king" else tag
+        else -> tag
+    }
+}
+
+/**
+ * Season-dominant archetype synthesized from catalogue votes. Winter-top
+ * (share >= 0.40) -> Winter King / Cold Weather Beast (sillage >= 2.8);
+ * summer-top (share >= 0.40, no heavy dominance) -> High Heat King when
+ * longevity/sillage are strong, else Summer Fresh. Null when undominated.
+ */
+internal fun seasonBadgeTag(perfume: Perfume): String? {
+    val winter = perfume.winter
+    val spring = perfume.spring
+    val summer = perfume.summer
+    val autumn = perfume.autumn
+    val total = winter + spring + summer + autumn
+    if (total <= 0) return null
+    if (winter >= summer && winter >= autumn && winter >= spring && winter.toDouble() / total >= 0.40) {
+        return if (perfume.sillageAvg >= 2.8f) "cold_weather_beast" else "winter_king"
+    }
+    if (summer > winter && summer >= autumn && summer >= spring &&
+        summer.toDouble() / total >= 0.40 && !heavyDominant(perfume)
+    ) {
+        return if (perfume.sillageAvg >= 2.8f || perfume.longevityAvg >= 3.8f) {
+            "high_heat_king"
+        } else {
+            "summer_fresh"
+        }
+    }
+    return null
+}
+
+/**
+ * Non-dominant fallback (no season reaches 0.40 share): clean moderate
+ * bottles read Office Safe; everything else is an All-Season Staple. Null
+ * when there are no season votes at all (insufficient stats).
+ */
+internal fun versatileBadgeTag(perfume: Perfume): String? {
+    val votes = listOf(perfume.winter, perfume.spring, perfume.summer, perfume.autumn)
+    val total = votes.sum()
+    if (total <= 0) return null
+    if (votes.max() .toDouble() / total >= 0.40) return null
+    val cleanTop = perfume.accords.any { it.name.lowercase() in CLEAN_BADGE_TERMS }
+    return if (cleanTop && perfume.sillageAvg <= 2.8f) "office_safe" else "all_season_staple"
 }
 
 object CommunityCalibrationLoader {

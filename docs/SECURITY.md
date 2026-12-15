@@ -14,7 +14,7 @@
 
 ## Verify the APK
 
-Download `FragWeather-v1.1.0.apk` only from the [Releases page](https://github.com/codeblocker28/fragweather/releases/latest) and verify SHA-256 `2376a7d754ce8265136cf946e4bd71ea78a37afaf7f3a1d2eb3082ad6f627496` with `sha256sum` (Linux/macOS) or `Get-FileHash -Algorithm SHA256` (PowerShell) before installing.
+Download `FragWeather-v1.1.0.apk` only from the [Releases page](https://github.com/codeblocker28/fragweather/releases/latest) and verify SHA-256 `d19d94d7a7ff5d41e8a50aaecbc660950baae0bcb880af31024b02d5a4cb636d` with `sha256sum` (Linux/macOS) or `Get-FileHash -Algorithm SHA256` (PowerShell) before installing.
 
 ## Reporting an Issue
 
