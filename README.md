@@ -7,16 +7,16 @@ conditions, so the bottle you reach for actually fits the day.
 
 ## Download
 
-**[⬇ FragWeather v1.0.0](https://github.com/codeblocker28/fragweather/releases/latest)**
-— `FragWeather-v1.0.0.apk` (33,403,574 bytes), signed release build
+**[⬇ FragWeather v1.1.0](https://github.com/codeblocker28/fragweather/releases/latest)**
+— `FragWeather-v1.1.0.apk` (33,434,233 bytes), signed release build
 (apksigner-verified, v2/v3).
 
-SHA-256: `36d5ced111d7fb8c7bc119bebd6a45aef8c63ac57078f75a6ec8ac7b0ffdfe75`
+SHA-256: `2376a7d754ce8265136cf946e4bd71ea78a37afaf7f3a1d2eb3082ad6f627496`
 
 > **Upgrading from a debug build?** Debug and release APKs are signed with
 > different keys, so Android treats them as different apps and will refuse
 > the install as an update — **uninstall the debug APK first**, then
-> install v1.0.0. Note uninstalling removes the debug build's app data,
+> install v1.1.0. Note uninstalling removes the debug build's app data,
 > including any wardrobe saved only in that build.
 
 ## Screenshots
@@ -58,6 +58,9 @@ SHA-256: `36d5ced111d7fb8c7bc119bebd6a45aef8c63ac57078f75a6ec8ac7b0ffdfe75`
   dosage, an expected scent-profile preview (opening → drydown → tips), and
   blended accord bars — all computed from each bottle's real notes and
   accords. Try Malayan under Hawas Ice and see it score a Strong Synergy.
+- **Community calibration & wear feedback** — 233 curated bottles with bounded
+  climate modifiers and 253 proven pairings ship offline (SHA-256-verified);
+  thumbs up/down on the Best Match and Lab results tune rankings to your skin.
 - **140k offline catalogue search** — 140,228 fragrances ship inside the app
   as a read-only SQLite database with an FTS4 (Porter) index, so search is
   instant and fully offline. Includes an All Fragrances browser with live

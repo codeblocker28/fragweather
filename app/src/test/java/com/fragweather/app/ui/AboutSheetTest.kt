@@ -61,6 +61,7 @@ class AboutSheetTest {
         waitUntilText(AboutInfo.EMAIL)
         waitUntilText(AboutInfo.INSTAGRAM_HANDLE)
         waitUntilText(AboutInfo.footer("1.0.0"))
+        waitUntilText("Reset wear feedback")
         assertTrue(
             composeRule.onAllNodesWithText("SOMEONE YOU MAY KNOW", substring = true)
                 .fetchSemanticsNodes().isEmpty()

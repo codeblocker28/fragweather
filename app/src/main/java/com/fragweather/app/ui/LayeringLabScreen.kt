@@ -61,6 +61,8 @@ import com.fragweather.app.scoring.LayeringEngine
 import com.fragweather.app.scoring.LayeringLabUiState
 import com.fragweather.app.scoring.LayeringResult
 import com.fragweather.app.scoring.LayeringScent
+import com.fragweather.app.scoring.WearFeedbackBias
+import com.fragweather.app.scoring.WearFeedbackKeys
 import kotlin.math.roundToInt
 
 
@@ -102,12 +104,26 @@ fun LayeringLabScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
+    val calibration by viewModel.communityCalibration.collectAsStateWithLifecycle()
+    val feedback by viewModel.wearFeedback.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
 
-    val result = remember(uiState.base, uiState.top, weather) {
+    val result = remember(uiState.base, uiState.top, weather, calibration, feedback) {
         val b = uiState.base
         val t = uiState.top
-        if (b != null && t != null) LayeringEngine.analyze(b, t, weather) else null
+        if (b != null && t != null) {
+            LayeringEngine.analyze(
+                b, t, weather,
+                community = calibration,
+                personalBias = WearFeedbackBias.pairBias(
+                    feedback, b.perfume, t.perfume,
+                    weather?.apparentTemperatureC ?: 24.0,
+                    weather?.humidityPercent ?: 65
+                )
+            )
+        } else {
+            null
+        }
     }
 
     fun apply(slot: LayerSlot, scent: LayeringScent) {
@@ -173,6 +189,7 @@ fun LayeringLabScreen(
             emptyTitle = "Choose a base scent",
             helper = "Heavier, longer-lasting bottle — or an attar/oil.",
             scent = uiState.base,
+            communityBadge = uiState.base?.let { calibration?.badgeFor(it.perfume) },
             onChoose = { uiState = uiState.openPicker(LayerSlot.BASE) },
             onClear = { uiState = uiState.clear(LayerSlot.BASE) }
         )
@@ -203,6 +220,7 @@ fun LayeringLabScreen(
             emptyTitle = "Choose a topper scent",
             helper = "Brighter, lighter bottle layered over the base.",
             scent = uiState.top,
+            communityBadge = uiState.top?.let { calibration?.badgeFor(it.perfume) },
             onChoose = { uiState = uiState.openPicker(LayerSlot.TOP) },
             onClear = { uiState = uiState.clear(LayerSlot.TOP) }
         )
@@ -306,7 +324,20 @@ fun LayeringLabScreen(
         Spacer(Modifier.height(16.dp))
 
         if (result != null) {
-            LayeringResultCard(result)
+            LayeringResultCard(
+                result = result,
+                onWearFeedback = { rating ->
+                    val b = uiState.base
+                    val t = uiState.top
+                    if (b != null && t != null) {
+                        viewModel.recordWearFeedback(
+                            WearFeedbackKeys.bottleKey(b.perfume),
+                            WearFeedbackKeys.bottleKey(t.perfume),
+                            rating
+                        )
+                    }
+                }
+            )
         } else {
             OpaqueCard(shape = RoundedCornerShape(28.dp)) {
                 Text(
@@ -331,6 +362,7 @@ private fun LayerSlotCard(
     emptyTitle: String,
     helper: String,
     scent: LayeringScent?,
+    communityBadge: String? = null,
     onChoose: () -> Unit,
     onClear: () -> Unit
 ) {
@@ -369,6 +401,10 @@ private fun LayerSlotCard(
                 TypeBadge(formatLabel(scent.format))
                 Spacer(Modifier.width(6.dp))
                 TypeBadge(scent.concentration.ifBlank { "—" })
+                communityBadge?.let { badge ->
+                    Spacer(Modifier.width(6.dp))
+                    TypeBadge(badge)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -447,7 +483,7 @@ private fun PickerRow(name: String, sub: String, badge: String, onClick: () -> U
 }
 
 @Composable
-private fun LayeringResultCard(result: LayeringResult) {
+private fun LayeringResultCard(result: LayeringResult, onWearFeedback: (Int) -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     OpaqueCard(shape = RoundedCornerShape(28.dp)) {
         Text(
@@ -477,6 +513,19 @@ private fun LayeringResultCard(result: LayeringResult) {
                     color = scheme.onSurfaceVariant
                 )
             }
+        }
+
+        result.communityBadge?.let { badge ->
+            Spacer(Modifier.height(10.dp))
+            TypeBadge(badge)
+        }
+        result.communityInsight?.let { insight ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                insight,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                color = scheme.onSurfaceVariant
+            )
         }
 
         if (result.warnings.isNotEmpty()) {
@@ -535,7 +584,9 @@ private fun LayeringResultCard(result: LayeringResult) {
             Spacer(Modifier.height(6.dp))
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+        WearFeedbackPills(onFeedback = onWearFeedback)
+        Spacer(Modifier.height(16.dp))
         Text(
             "Blended accords",
             style = MaterialTheme.typography.titleMedium.copy(

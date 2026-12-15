@@ -40,15 +40,21 @@ object ScoringEngine {
         else -> Season.AUTUMN
     }
 
-    fun score(perfume: Perfume, weather: Weather, date: LocalDate = LocalDate.now()): ScoreBreakdown {
+    fun score(
+        perfume: Perfume, weather: Weather, date: LocalDate = LocalDate.now(),
+        calibration: CommunityCalibration? = null, personalBias: Int = 0
+    ): ScoreBreakdown {
         val season = seasonFor(date)
         val seasonal = seasonalScore(perfume, season)
         val ideal = idealTemperature(perfume)
         val physics = accordPhysicsScore(weather.apparentTemperatureC, ideal)
         val (projection, notes) = projectionScore(perfume, weather)
 
-        val total = (0.40 * seasonal + 0.35 * physics + 0.25 * projection)
-            .roundToInt().coerceIn(0, 100)
+        val communityMod = calibration?.climateModifierFor(
+            perfume, weather.apparentTemperatureC, weather.humidityPercent
+        ) ?: 0
+        val total = ((0.40 * seasonal + 0.35 * physics + 0.25 * projection)
+            .roundToInt() + communityMod + personalBias).coerceIn(0, 100)
 
         val allNotes = notes.toMutableList()
         allNotes.add(
@@ -59,6 +65,16 @@ object ScoringEngine {
         allNotes.add(
             "Main accords sit best near ${ideal.roundToInt()}°C RealFeel; today feels like ${weather.apparentTemperatureC.roundToInt()}°C."
         )
+        if (communityMod != 0) {
+            allNotes.add(
+                "Community calibration adjusts this bottle by ${if (communityMod > 0) "+" else ""}$communityMod for today's air."
+            )
+        }
+        if (personalBias != 0) {
+            allNotes.add(
+                "Your wear history adjusts this by ${if (personalBias > 0) "+" else ""}$personalBias."
+            )
+        }
         return ScoreBreakdown(total, seasonal, physics, projection, season, ideal, allNotes)
     }
 
@@ -83,10 +99,12 @@ object ScoringEngine {
         item: WardrobeItem,
         cataloguePerfume: Perfume?,
         weather: Weather,
-        date: LocalDate = LocalDate.now()
+        date: LocalDate = LocalDate.now(),
+        calibration: CommunityCalibration? = null,
+        personalBias: Int = 0
     ): ScoreBreakdown {
         val useCustom = item.customAccords.isNotBlank() || cataloguePerfume == null
-        if (!useCustom) return score(cataloguePerfume!!, weather, date)
+        if (!useCustom) return score(cataloguePerfume!!, weather, date, calibration, personalBias)
 
         val (winter, spring, summer, autumn) = when (item.primarySeason.uppercase()) {
             "WINTER" -> listOf(100, 10, 10, 10)
@@ -103,7 +121,7 @@ object ScoringEngine {
             people = 100,
             accordsRaw = item.customAccords.ifBlank { "aromatic:100" }
         )
-        return score(synthetic, weather, date)
+        return score(synthetic, weather, date, calibration, personalBias)
     }
 
     fun seasonalScore(perfume: Perfume, season: Season): Int {

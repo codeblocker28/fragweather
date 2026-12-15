@@ -194,4 +194,79 @@ class LayeringEngineTest {
             mildWeather
         ))
     }
+
+    @Test
+    fun `curated exact pair applies synergy boost order and insight`() {
+        val calibration = CommunityCalibration(
+            bottles = emptyList(),
+            combos = listOf(
+                CommunityCombo(
+                    baseName = "Club de Nuit Intense Man", baseBrand = "Armaf",
+                    topperName = "Baccarat Rouge 540 EDP", topperBrand = "Maison Francis Kurkdjian",
+                    baseArchetype = "pineapple_birch_smoky", topperArchetype = "saffron_ambergris_sweet",
+                    synergyBoost = 12, order = "Exact community order", insight = "Exact community insight"
+                )
+            )
+        )
+        val base = perfume(
+            1, "Club de Nuit Intense Man", "Armaf", 3.5f, 2.8f,
+            accords = "fruity:100|woody:80|smoky:70",
+            top = "Pineapple:90|Bergamot:60", middle = "Birch:85",
+            baseNotes = "Musk:50|Oakmoss:40|Ambergris:30"
+        )
+        val top = perfume(
+            2, "Baccarat Rouge 540 EDP", "Maison Francis Kurkdjian", 4.0f, 3.5f,
+            accords = "sweet:100|amber:80",
+            top = "Saffron:90", middle = "Ambergris:85|Jasmine:40",
+            baseNotes = "Amber:80|Fir Resin:50"
+        )
+        val plain = LayeringEngine.analyze(
+            LayeringScent.fromPerfume(base), LayeringScent.fromPerfume(top), 24.0, 60
+        )
+        val boosted = LayeringEngine.analyze(
+            LayeringScent.fromPerfume(base), LayeringScent.fromPerfume(top), 24.0, 60,
+            community = calibration
+        )
+        assertEquals(minOf(100, plain.compatibilityScore + 12), boosted.compatibilityScore)
+        assertEquals("Community-Proven Pair", boosted.communityBadge)
+        assertEquals("Exact community insight", boosted.communityInsight)
+        assertEquals("Exact community order", boosted.suggestedApplication)
+    }
+
+    @Test
+    fun `archetype pair matches when exact bottles differ`() {
+        val calibration = CommunityCalibration(
+            bottles = emptyList(),
+            combos = listOf(
+                CommunityCombo(
+                    baseName = "ZZZ Base", baseBrand = "Nowhere",
+                    topperName = "ZZZ Topper", topperBrand = "Nowhere",
+                    baseArchetype = "smoky_woody", topperArchetype = "fresh_citrus",
+                    synergyBoost = 10, order = "Archetype order", insight = "Archetype insight"
+                )
+            )
+        )
+        val base = perfume(
+            3, "Smoky Base", "Test", 3.8f, 3.0f,
+            accords = "smoky:100|woody:80",
+            baseNotes = "Smoke:80|Cedar:60"
+        )
+        val top = perfume(
+            4, "Citrus Splash", "Test", 3.2f, 2.6f,
+            accords = "citrus:100|fresh:80",
+            top = "Bergamot:80|Lemon:70",
+            baseNotes = "Musk:30"
+        )
+        val plain = LayeringEngine.analyze(
+            LayeringScent.fromPerfume(base), LayeringScent.fromPerfume(top), 24.0, 60
+        )
+        val boosted = LayeringEngine.analyze(
+            LayeringScent.fromPerfume(base), LayeringScent.fromPerfume(top), 24.0, 60,
+            community = calibration
+        )
+        assertEquals(minOf(100, plain.compatibilityScore + 10), boosted.compatibilityScore)
+        assertEquals("Community-Proven Pair", boosted.communityBadge)
+        assertEquals("Archetype insight", boosted.communityInsight)
+        assertEquals("Archetype order", boosted.suggestedApplication)
+    }
 }

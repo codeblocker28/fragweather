@@ -88,6 +88,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import com.fragweather.app.scoring.WearFeedbackKeys
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -339,7 +340,14 @@ fun HomeScreen(
                         HeroBestMatchCard(
                             scored = hero,
                             weather = weather,
-                            onClick = { onWardrobeItemClick(hero.item) }
+                            onClick = { onWardrobeItemClick(hero.item) },
+                            onWearFeedback = { rating ->
+                                viewModel.recordWearFeedback(
+                                    WearFeedbackKeys.bottleKey(hero.item.brand, hero.item.name),
+                                    WearFeedbackKeys.familyKey(hero.accordTerms.firstOrNull()),
+                                    rating
+                                )
+                            }
                         )
                         Spacer(Modifier.height(14.dp))
                         LazyRow(state = shelfState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -364,7 +372,10 @@ fun HomeScreen(
     }
 
     if (showAboutSheet) {
-        AboutSheet(onDismiss = { showAboutSheet = false })
+        AboutSheet(
+            onDismiss = { showAboutSheet = false },
+            onResetWearFeedback = { viewModel.resetWearFeedback() }
+        )
     }
 
     if (showCustomSheet) {
@@ -605,7 +616,8 @@ private fun greetingText(): String = greetingForHour(java.time.LocalTime.now().h
 private fun HeroBestMatchCard(
     scored: ScoredWardrobeItem,
     weather: com.fragweather.app.data.Weather?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onWearFeedback: (Int) -> Unit = {}
 ) {
     val item = scored.item
     val isAttar = item.wardrobeFormat == WardrobeFormat.ATTAR
@@ -730,6 +742,8 @@ private fun HeroBestMatchCard(
                 )
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
             }
+            Spacer(Modifier.height(12.dp))
+            WearFeedbackPills(onFeedback = onWearFeedback)
         }
     }
 }
@@ -1199,7 +1213,7 @@ private fun GitMark(modifier: Modifier = Modifier) {
 /** Opaque Fog/Jet/Ember About sheet (100% opaque content surface, not glass). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AboutSheet(onDismiss: () -> Unit) {
+internal fun AboutSheet(onDismiss: () -> Unit, onResetWearFeedback: () -> Unit = {}) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val versionName = remember(context) {
@@ -1213,12 +1227,20 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        AboutSheetContent(versionName = versionName, onDismiss = onDismiss)
+        AboutSheetContent(
+            versionName = versionName,
+            onDismiss = onDismiss,
+            onResetWearFeedback = onResetWearFeedback
+        )
     }
 }
 
 @Composable
-internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
+internal fun AboutSheetContent(
+    versionName: String,
+    onDismiss: () -> Unit,
+    onResetWearFeedback: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     Column(
@@ -1364,6 +1386,13 @@ internal fun AboutSheetContent(versionName: String, onDismiss: () -> Unit) {
             }
         }
 
+        TextButton(
+            onClick = onResetWearFeedback,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Reset wear feedback")
+        }
+
         Text(
             AboutInfo.footer(versionName),
             style = MaterialTheme.typography.labelSmall,
@@ -1415,3 +1444,55 @@ private val InstagramIcon: ImageVector = ImageVector.Builder(
         close()
     }
 }.build()
+
+/** Compact "How did it wear?" thumbs row (Home Best Match + Layering Lab). */
+@Composable
+internal fun WearFeedbackPills(onFeedback: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "How did it wear?",
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = scheme.surfaceVariant,
+            border = BorderStroke(1.dp, scheme.outlineVariant),
+            modifier = Modifier.clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onFeedback(1)
+            }
+        ) {
+            Text(
+                "👍 Worked",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = scheme.surfaceVariant,
+            border = BorderStroke(1.dp, scheme.outlineVariant),
+            modifier = Modifier.clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onFeedback(-1)
+            }
+        ) {
+            Text(
+                "👎 Too heavy",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+}

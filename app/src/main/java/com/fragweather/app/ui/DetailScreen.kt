@@ -91,7 +91,10 @@ fun DetailScreen(
     onSwitchPerfume: (Perfume) -> Unit = {},
     onLayerWith: (Perfume) -> Unit = {}
 ) {
-    val score = remember(perfume.id, weather) { weather?.let { ScoringEngine.score(perfume, it) } }
+    val score = remember(perfume.id, weather) {
+        if (weather == null) null else viewModel.scoreFor(perfume)
+    }
+    val calibration by viewModel.communityCalibration.collectAsStateWithLifecycle()
     val occasion = viewModel.selectedOccasion.collectAsStateWithLifecycle().value
     val wardrobe by viewModel.wardrobe.collectAsStateWithLifecycle()
     val inWardrobe = wardrobe.filter { it.perfumeId == perfume.id }
@@ -270,6 +273,10 @@ fun DetailScreen(
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            calibration?.badgeFor(perfume)?.let { badge ->
+                Spacer(Modifier.height(8.dp))
+                TypeBadge(badge)
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile("Longevity", ratingText(perfume.longevityAvg), Modifier.weight(1f))

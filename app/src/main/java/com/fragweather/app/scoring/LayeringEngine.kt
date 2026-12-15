@@ -55,7 +55,10 @@ data class LayeringResult(
     val suggestedApplication: String,
     val combinedAccords: List<BlendedAccord>,
     val expectedProfile: List<String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val communityBadge: String? = null,
+    val communityInsight: String? = null,
+    val personalBias: Int = 0
 ) {
     val verdictLabel: String get() = verdict.label
 }
@@ -95,18 +98,24 @@ object LayeringEngine {
     )
     private const val MIN_TERM_SCORE = 8
 
-    fun analyze(base: LayeringScent, top: LayeringScent, weather: Weather?): LayeringResult =
+    fun analyze(
+        base: LayeringScent, top: LayeringScent, weather: Weather?,
+        community: CommunityCalibration? = null, personalBias: Int = 0
+    ): LayeringResult =
         analyze(
             base, top,
             weather?.apparentTemperatureC ?: weather?.temperatureC,
-            weather?.humidityPercent
+            weather?.humidityPercent,
+            community, personalBias
         )
 
     fun analyze(
         base: LayeringScent,
         top: LayeringScent,
         apparentTemperatureC: Double?,
-        humidityPercent: Int?
+        humidityPercent: Int?,
+        community: CommunityCalibration? = null,
+        personalBias: Int = 0
     ): LayeringResult {
         val baseTerms = termMap(base.perfume)
         val topTerms = termMap(top.perfume)
@@ -202,7 +211,10 @@ object LayeringEngine {
             warnings += "Projection overload: together they will announce themselves."
         }
 
-        val compatibility = score.coerceIn(0, 100)
+        val communityCombo = community?.comboFor(base.perfume, top.perfume)
+        val compatibility = (
+            score.coerceIn(0, 100) + (communityCombo?.synergyBoost ?: 0) + personalBias
+            ).coerceIn(0, 100)
         val verdict = when {
             compatibility >= 80 -> LayeringVerdict.STRONG_SYNERGY
             compatibility >= 62 -> LayeringVerdict.BALANCED_BLEND
@@ -225,7 +237,8 @@ object LayeringEngine {
             warnings += "High heat and humidity push projection hard — cut trigger counts."
         }
 
-        val suggested = suggestedApplication(base, top, baseSillEff, combinedSill, hot)
+        val suggested = communityCombo?.order?.takeIf { it.isNotBlank() }
+            ?: suggestedApplication(base, top, baseSillEff, combinedSill, hot)
         val profile = expectedProfile(
             base, top, baseTerms, topTerms,
             baseFresh, topFresh, baseDeep,
@@ -246,7 +259,10 @@ object LayeringEngine {
             suggestedApplication = suggested,
             combinedAccords = blendedAccords(base.perfume, top.perfume),
             expectedProfile = profile,
-            warnings = warnings.distinct()
+            warnings = warnings.distinct(),
+            communityBadge = if (communityCombo != null) "Community-Proven Pair" else null,
+            communityInsight = communityCombo?.insight?.takeIf { it.isNotBlank() },
+            personalBias = personalBias
         )
     }
 

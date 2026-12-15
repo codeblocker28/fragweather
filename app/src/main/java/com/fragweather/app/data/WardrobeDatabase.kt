@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -93,6 +94,39 @@ interface WardrobeDao {
     suspend fun deleteByPerfumeId(perfumeId: Long)
 }
 
+/**
+ * One personal wear-feedback tap (Home Best Match / Layering Lab thumbs).
+ * [primaryKey]/[secondaryKey] are WearFeedbackKeys bottle/pair keys (bottle
+ * feedback stores "family:<accord>" in secondaryKey); [rating] is +1
+ * (worked) or -1 (too heavy). History never leaves the device.
+ */
+@Entity(
+    tableName = "wear_feedback",
+    indices = [Index("primaryKey"), Index("secondaryKey")]
+)
+data class WearFeedbackEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val primaryKey: String,
+    val secondaryKey: String = "",
+    val realFeelC: Double,
+    val humidity: Int,
+    val isDay: Boolean,
+    val rating: Int,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface WearFeedbackDao {
+    @Query("SELECT * FROM wear_feedback ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<WearFeedbackEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: WearFeedbackEntity): Long
+
+    @Query("DELETE FROM wear_feedback")
+    suspend fun deleteAll()
+}
+
 /** v1 -> v2: adds concentration/sizeMl. Existing rows keep their format + timestamps. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -113,15 +147,40 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** DDL for the v4 wear_feedback table (must match the Room-generated schema exactly). */
+internal const val WEAR_FEEDBACK_CREATE_SQL: String =
+    "CREATE TABLE IF NOT EXISTS `wear_feedback` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+        "`primaryKey` TEXT NOT NULL, `secondaryKey` TEXT NOT NULL, `realFeelC` REAL NOT NULL, " +
+        "`humidity` INTEGER NOT NULL, `isDay` INTEGER NOT NULL, `rating` INTEGER NOT NULL, " +
+        "`createdAt` INTEGER NOT NULL)"
+
+internal val WEAR_FEEDBACK_INDEX_SQLS: List<String> = listOf(
+    "CREATE INDEX IF NOT EXISTS `index_wear_feedback_primaryKey` ON `wear_feedback` (`primaryKey`)",
+    "CREATE INDEX IF NOT EXISTS `index_wear_feedback_secondaryKey` ON `wear_feedback` (`secondaryKey`)"
+)
+
+/**
+ * v3 -> v4: adds the personal wear-feedback table. Non-destructive: wardrobe
+ * rows are untouched; the new table starts empty.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(WEAR_FEEDBACK_CREATE_SQL)
+        WEAR_FEEDBACK_INDEX_SQLS.forEach { db.execSQL(it) }
+    }
+}
+
 @Database(
-    entities = [WardrobeItem::class],
-    version = 3,
+    entities = [WardrobeItem::class, WearFeedbackEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class FragWeatherDatabase : RoomDatabase() {
     abstract fun wardrobeDao(): WardrobeDao
 
+    abstract fun wearFeedbackDao(): WearFeedbackDao
+
     companion object {
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

@@ -24,6 +24,12 @@
 -keep class com.fragweather.app.data.Weather { *; }
 -keep class com.fragweather.app.data.WeightedTerm { *; }
 
+# --- Offline community calibration models (org.json field access) ---
+-keep class com.fragweather.app.scoring.CommunityBottle { *; }
+-keep class com.fragweather.app.scoring.CommunityCombo { *; }
+-keep class com.fragweather.app.scoring.CommunityCalibration { *; }
+-keep class com.fragweather.app.scoring.CommunityCalibrationLoader { *; }
+
 # --- Open-Meteo networking ---
 # The app uses plain HttpURLConnection + org.json, NOT Retrofit, so no
 # Retrofit keeps are required today. The standard Retrofit block below is

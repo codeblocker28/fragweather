@@ -21,6 +21,10 @@ import com.fragweather.app.scoring.OccasionEngine
 import com.fragweather.app.scoring.OccasionFit
 import com.fragweather.app.scoring.ScoreBreakdown
 import com.fragweather.app.scoring.ScoringEngine
+import com.fragweather.app.scoring.CommunityCalibration
+import com.fragweather.app.scoring.CommunityCalibrationLoader
+import com.fragweather.app.scoring.WearFeedbackBias
+import com.fragweather.app.data.WearFeedbackEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -129,6 +133,15 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedOccasion = MutableStateFlow(Occasion.ALL)
     val selectedOccasion: StateFlow<Occasion> = _selectedOccasion.asStateFlow()
 
+    /** Offline community calibration (null until the asset verifies + loads). */
+    private val _calibration = MutableStateFlow<CommunityCalibration?>(null)
+    val communityCalibration: StateFlow<CommunityCalibration?> = _calibration.asStateFlow()
+
+    /** On-device wear-feedback history (newest first). */
+    val wearFeedback: StateFlow<List<WearFeedbackEntity>> = database.wearFeedbackDao()
+        .observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun setOccasion(occasion: Occasion) {
         if (_selectedOccasion.value == occasion) return
         _selectedOccasion.value = occasion
@@ -171,6 +184,8 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
                 perfumeRepo.ensureCatalogueReady()
                 _catalogueCount.value = perfumeRepo.count()
                 _catalogueReady.value = true
+                _calibration.value = CommunityCalibrationLoader.load(getApplication())
+                recomputeRankedWardrobe(wardrobe.value)
                 _searchResults.value = perfumeRepo.topByVotes(40)
                 computeTodayPicks()
                 loadAllPage(reset = true)
@@ -181,6 +196,10 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
         // Keep the ranked wardrobe in sync with every Room change + weather load.
         viewModelScope.launch {
             wardrobe.collect { items -> recomputeRankedWardrobe(items) }
+        }
+        // Personal wear history re-ranks the shelf whenever a tap lands.
+        viewModelScope.launch {
+            wearFeedback.collect { recomputeRankedWardrobe(wardrobe.value) }
         }
     }
 
@@ -316,7 +335,18 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 ScoredWardrobeItem(
                     item,
-                    ScoringEngine.scoreWardrobe(item, cataloguePerfume, w),
+                    ScoringEngine.scoreWardrobe(
+                        item, cataloguePerfume, w,
+                        calibration = _calibration.value,
+                        personalBias = WearFeedbackBias.bottleBias(
+                            wearFeedback.value,
+                            cataloguePerfume ?: Perfume(
+                                id = item.perfumeId, name = item.name, brand = item.brand,
+                                accordsRaw = item.customAccords
+                            ),
+                            w.apparentTemperatureC, w.humidityPercent
+                        )
+                    ),
                     terms,
                     fit?.fit,
                     fit?.tip
@@ -334,7 +364,17 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
         val w = _weather.value ?: return
         val picks = withContext(Dispatchers.IO) {
             perfumeRepo.topCandidates(800)
-                .map { ScoredPerfume(it, ScoringEngine.score(it, w)) }
+                .map {
+                    ScoredPerfume(
+                        it, ScoringEngine.score(
+                            it, w,
+                            calibration = _calibration.value,
+                            personalBias = WearFeedbackBias.bottleBias(
+                                wearFeedback.value, it, w.apparentTemperatureC, w.humidityPercent
+                            )
+                        )
+                    )
+                }
                 .sortedByDescending { it.score.total }
                 .take(12)
         }
@@ -363,7 +403,13 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun scoreFor(perfume: Perfume): ScoreBreakdown? {
         val w = _weather.value ?: return null
-        return ScoringEngine.score(perfume, w)
+        return ScoringEngine.score(
+            perfume, w,
+            calibration = _calibration.value,
+            personalBias = WearFeedbackBias.bottleBias(
+                wearFeedback.value, perfume, w.apparentTemperatureC, w.humidityPercent
+            )
+        )
     }
 
     fun addToWardrobe(perfume: Perfume, format: String, concentration: String) {
@@ -487,6 +533,40 @@ class FragWeatherViewModel(app: Application) : AndroidViewModel(app) {
             database.wardrobeDao().delete(item)
             _message.value = "${item.name} removed from wardrobe"
         }
+    }
+
+    /**
+     * Records one wear-feedback tap (+1 worked / -1 too heavy) with today's
+     * telemetry. Keys come from WearFeedbackKeys (bottle key + family/pair
+     * secondary key) so bias matching stays exact and offline.
+     */
+    fun recordWearFeedback(primaryKey: String, secondaryKey: String, rating: Int) {
+        val w = _weather.value
+        viewModelScope.launch(Dispatchers.IO) {
+            database.wearFeedbackDao().insert(
+                WearFeedbackEntity(
+                    primaryKey = primaryKey,
+                    secondaryKey = secondaryKey,
+                    realFeelC = w?.apparentTemperatureC ?: 24.0,
+                    humidity = w?.humidityPercent ?: 65,
+                    isDay = w?.isDay ?: true,
+                    rating = rating.coerceIn(-1, 1)
+                )
+            )
+        }
+        _message.value = if (rating > 0) {
+            "Thanks — noted for next time"
+        } else {
+            "Noted — similar bottles will rank lower"
+        }
+    }
+
+    /** Clears all personal wear history (About sheet reset). */
+    fun resetWearFeedback() {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.wearFeedbackDao().deleteAll()
+        }
+        _message.value = "Wear feedback reset"
     }
 
     fun findPerfume(id: Long, onLoaded: (Perfume?) -> Unit) {
